@@ -3,6 +3,7 @@
 
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 local player = game.Players.LocalPlayer
 
 local function notify(title, text)
@@ -393,7 +394,7 @@ end)
 -- ==========================================
 -- 8. ABAS DOS JOGOS (BOTÃO TOGGLE REAL)
 -- ==========================================
-local GamesFolderTab = Window:Tab({ Title = "Jogos ▸", Icon = "folder" })
+local GamesFolderTab = Window:Tab({ Title = "Jogos", Icon = "folder" })
 GamesFolderTab:Paragraph({ Title = "Pasta de Jogos", Desc = "Clique em 'Jogos' na sidebar para esconder ou mostrar tudo o que está abaixo." })
 
 local gameTabNames = {}
@@ -447,7 +448,6 @@ task.spawn(function()
     end
     if not jogosLabel then return end
 
-    -- Sobe até ao container que guarda todas as linhas da sidebar e identifica a linha exata de "Jogos"
     local jogosRow: GuiObject? = nil
     local sidebarContainer: Instance? = nil
 
@@ -475,7 +475,6 @@ task.spawn(function()
 
     if not jogosRow or not sidebarContainer then return end
 
-    -- Coleta todos os itens visuais da sidebar que aparecem DEPOIS de "Jogos" (ordenados por LayoutOrder / AbsolutePosition.Y)
     local belowItems: {GuiObject} = {}
     local foundJogos = false
 
@@ -500,42 +499,35 @@ task.spawn(function()
         end
     end
 
-    local function updateLabel()
-        if jogosLabel then
-            jogosLabel.Text = gamesExpanded and "Jogos ▾" or "Jogos ▸"
-        end
-    end
-
-    local function setBelowVisible(visible: boolean)
+    local function applyVisibility()
         for _, item in ipairs(belowItems) do
-            if item and item.Parent then
-                item.Visible = visible
+            if item and item.Parent and item.Visible ~= gamesExpanded then
+                item.Visible = gamesExpanded
             end
         end
-        updateLabel()
-    end
-
-    setBelowVisible(gamesExpanded)
-
-    -- Acha o GuiButton real dentro ou acima de jogosRow e bloqueia Sink/ativação padrão da aba
-    local triggerButton: GuiButton? = nil
-    if jogosRow:IsA("GuiButton") then
-        triggerButton = jogosRow
-    else
-        triggerButton = jogosRow:FindFirstChildWhichIsA("GuiButton", true)
     end
 
     local lastToggle = 0
     local function toggleFolder()
         local now = os.clock()
-        if now - lastToggle < 0.1 then return end
+        if now - lastToggle < 0.14 then return end
         lastToggle = now
 
         gamesExpanded = not gamesExpanded
-        setBelowVisible(gamesExpanded)
+        applyVisibility()
+
+        -- Se o utilizador clicou em "Jogos" e ficou escondido, volta automaticamente para "Favoritos"
+        if not gamesExpanded then
+            task.delay(0.03, function()
+                pcall(function()
+                    if FavTab and FavTab.Select then
+                        FavTab:Select()
+                    end
+                end)
+            end)
+        end
     end
 
-    -- Botão de captura invisível posicionado sobre jogosRow com Active = true
     local captureBtn = Instance.new("TextButton")
     captureBtn.Name = "JogosFolderToggleBtn"
     captureBtn.Text = ""
@@ -556,13 +548,14 @@ task.spawn(function()
     syncCaptureSize()
     jogosRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCaptureSize)
 
-    captureBtn.MouseButton1Down:Connect(toggleFolder)
+    captureBtn.MouseButton1Click:Connect(toggleFolder)
     captureBtn.Activated:Connect(toggleFolder)
 
-    if triggerButton then
-        triggerButton.Active = false
-        triggerButton.MouseButton1Click:Connect(toggleFolder)
-    end
+    -- Mantém as linhas abaixo de "Jogos" sincronizadas com o estado atual mesmo que o WindUI tente reexibi-las
+    RunService.RenderStepped:Connect(function()
+        if not gui or not gui.Parent then return end
+        applyVisibility()
+    end)
 end)
 
 -- ==========================================
