@@ -161,7 +161,6 @@ local LoadedScripts: {[string]: thread} = {}
 local FetchedCache: {[string]: string} = {}
 
 local function executeScript(scriptName: string, url: string): (boolean, string?)
-    -- Verifica se a thread ainda está viva. Se estiver morta, limpa-a.
     local existing = LoadedScripts[scriptName]
     if existing and coroutine.status(existing) ~= "dead" then 
         return false, "Já rodando" 
@@ -204,7 +203,7 @@ local function log(msg: string)
 end
 
 -- ==========================================
--- 6. SISTEMA DE AUTO EXECUTE (NOVO VISUAL)
+-- 6. SISTEMA DE AUTO EXECUTE
 -- ==========================================
 local AutoExecFile = "EclipseHub_AutoExec.json"
 local autoExecData = { enabled = false, game = "None", script = "None", url = "None", placeId = 0 }
@@ -234,10 +233,8 @@ for _, gameName in ipairs(Games) do
     local scriptsForGame = GameScripts[gameName]
     if scriptsForGame and #scriptsForGame > 0 then
         for _, scriptInfo in ipairs(scriptsForGame) do
-            -- Formato: Nome do Script (Nome do Jogo)
             local displayStr = scriptInfo.name .. " (" .. gameName .. ")"
             table.insert(AutoExecOptions, displayStr)
-            -- Usa o nome completo no map para evitar colisões
             autoExecMap[displayStr] = { game = gameName, script = scriptInfo.name, url = scriptInfo.url }
         end
     end
@@ -280,7 +277,7 @@ AutoExecSection:Dropdown({
                 autoExecData.game = data.game
                 autoExecData.script = data.script
                 autoExecData.url = data.url
-                autoExecData.placeId = game.PlaceId -- Guarda o ID do jogo atual
+                autoExecData.placeId = game.PlaceId 
             end
         end
         saveAutoExec()
@@ -387,17 +384,25 @@ FavTab:Dropdown({
 refreshFavoritesUI()
 
 -- ==========================================
--- 8. ABAS DOS JOGOS
+-- 8. ABA ÚNICA DE SCRIPTS (ORGANIZADA)
 -- ==========================================
-for _, gameName in ipairs(Games) do
-    local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
-    Tab:Paragraph({ Title = gameName .. " :: Scripts", Desc = "Selecione um script abaixo para injetar no jogo." })
+local ScriptsTab = Window:Tab({ Title = "Scripts", Icon = "gamepad-2" })
+local GamesDropdownSection = ScriptsTab:Section({ Title = "Seleção de Jogo" })
+
+local currentScriptsSection = nil
+
+-- Função que desenha os scripts do jogo escolhido
+local function loadScriptsForGame(gameName)
+    if currentScriptsSection then
+        pcall(function() currentScriptsSection:Destroy() end)
+    end
     
+    currentScriptsSection = ScriptsTab:Section({ Title = gameName .. " :: Scripts" })
     local scriptsForGame = GameScripts[gameName]
     
     if scriptsForGame and #scriptsForGame > 0 then
         for _, scriptInfo in ipairs(scriptsForGame) do
-            local btn = Tab:Button({
+            local btn = currentScriptsSection:Button({
                 Title = scriptInfo.name,
                 Desc = "○ parado (Clique para executar)",
                 Callback = function()
@@ -412,8 +417,24 @@ for _, gameName in ipairs(Games) do
             })
         end
     else
-        Tab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
+        currentScriptsSection:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
     end
+end
+
+-- Dropdown para escolher o jogo
+GamesDropdownSection:Dropdown({
+    Title = "Escolher Jogo",
+    Desc = "Seleciona o jogo para ver os scripts disponíveis.",
+    Values = Games,
+    Value = Games[1] or "None",
+    Callback = function(option)
+        loadScriptsForGame(option)
+    end
+})
+
+-- Carrega o primeiro jogo por padrão ao abrir
+if #Games > 0 then
+    loadScriptsForGame(Games[1])
 end
 
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
@@ -426,7 +447,6 @@ local currentToggleKey: Enum.KeyCode = Enum.KeyCode.Insert
 local isLoaderOpen: boolean = true
 local captureActive: boolean = false
 
--- Carregar config guardada
 if isfile and isfile(KeybindFile) then
     local ok, content = pcall(readfile, KeybindFile)
     if ok and content then
@@ -438,7 +458,6 @@ if isfile and isfile(KeybindFile) then
     end
 end
 
--- Guardar config
 local function saveKeybind()
     if writefile then
         pcall(function()
@@ -447,11 +466,9 @@ local function saveKeybind()
     end
 end
 
--- Encontrar o ScreenGui do loader
 local function getLoaderGui(): ScreenGui?
     local ok, coreGui = pcall(function() return game:GetService("CoreGui") end)
     if not ok or not coreGui then return nil end
-    -- Otimização: procura apenas nos filhos diretos e não em todos os descendentes
     for _, v in ipairs(coreGui:GetChildren()) do
         if v:IsA("ScreenGui") and (v.Name == "WindUI" or v.Name:find("WindUI") or v.Name:find("Eclipse")) then
             return v
@@ -460,7 +477,6 @@ local function getLoaderGui(): ScreenGui?
     return nil
 end
 
--- Mostrar / esconder loader
 local function setLoaderVisible(visible: boolean)
     isLoaderOpen = visible
     local done = false
@@ -485,7 +501,6 @@ local function toggleLoader()
     setLoaderVisible(not isLoaderOpen)
 end
 
--- UI no Settings Tab (Secção de Keybind)
 local KeybindSection = SettingsTab:Section({ Title = "Keybind & Interface" })
 
 local keyStatusLabel = KeybindSection:Paragraph({
@@ -510,12 +525,11 @@ local function refreshKeyUI()
     captureBtn:SetTitle("Alterar Tecla do Loader")
 end
 
--- Listener global de input
 UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
     if input.KeyCode == Enum.KeyCode.Unknown then return end
 
     if captureActive then
-        if processed then return end -- Ignora cliques na UI enquanto tenta alterar a tecla
+        if processed then return end
         captureActive = false
         currentToggleKey = input.KeyCode
         saveKeybind()
@@ -524,16 +538,13 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
         return
     end
 
-    -- Permite fechar o menu mesmo que estejas a escrever noutra TextBox externa
     if input.KeyCode == currentToggleKey then
         toggleLoader()
     end
 end)
 
--- Estado inicial visível
 setLoaderVisible(true)
 
--- Esconder botão de fechar padrão do WindUI (para só a keybind fechar)
 task.spawn(function()
     task.wait(0.2)
     local gui = getLoaderGui()
@@ -553,7 +564,6 @@ if getgenv().AutoExecute ~= nil then
     autoExecData.enabled = getgenv().AutoExecute
 end
 
--- Verifica se o Auto Exec está ligado, se o script não é "None" E se estás no jogo correto (PlaceId)
 if autoExecData.enabled and autoExecData.script ~= "None" and autoExecData.url ~= "None" then
     if autoExecData.placeId == game.PlaceId then
         task.spawn(function()
