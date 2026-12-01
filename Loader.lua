@@ -1,5 +1,5 @@
 --!strict
--- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind ]]
+-- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Sidebar Divider ]]
 
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
@@ -373,6 +373,13 @@ FavTab:Dropdown({
 refreshFavoritesUI()
 
 -- ==========================================
+-- BARRA SEPARADORA (FAVORITOS / JOGOS)
+-- ==========================================
+pcall(function()
+    Window:Divider()
+end)
+
+-- ==========================================
 -- 8. ABAS DOS JOGOS
 -- ==========================================
 for _, gameName in ipairs(Games) do
@@ -412,7 +419,6 @@ local currentToggleKey: Enum.KeyCode = Enum.KeyCode.Insert
 local isLoaderOpen: boolean = true
 local captureActive: boolean = false
 
--- Carregar config guardada
 if isfile and isfile(KeybindFile) then
     local ok, content = pcall(readfile, KeybindFile)
     if ok and content then
@@ -424,7 +430,6 @@ if isfile and isfile(KeybindFile) then
     end
 end
 
--- Guardar config
 local function saveKeybind()
     if writefile then
         pcall(function()
@@ -433,7 +438,6 @@ local function saveKeybind()
     end
 end
 
--- Encontrar o ScreenGui do loader (fallback robusto)
 local function getLoaderGui(): ScreenGui?
     local ok, coreGui = pcall(function() return game:GetService("CoreGui") end)
     if not ok or not coreGui then return nil end
@@ -445,7 +449,6 @@ local function getLoaderGui(): ScreenGui?
     return nil
 end
 
--- Mostrar / esconder loader
 local function setLoaderVisible(visible: boolean)
     isLoaderOpen = visible
     local done = false
@@ -470,7 +473,6 @@ local function toggleLoader()
     setLoaderVisible(not isLoaderOpen)
 end
 
--- UI no Settings Tab
 local keyStatusLabel = SettingsTab:Paragraph({
     Title = "Tecla atual: " .. currentToggleKey.Name,
     Desc = "Pressione esta tecla em qualquer momento para abrir ou fechar o loader."
@@ -492,7 +494,6 @@ local function refreshKeyUI()
     captureBtn:SetTitle("Alterar Tecla do Loader")
 end
 
--- Listener global de input
 UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
     if processed then return end
     if input.KeyCode == Enum.KeyCode.Unknown then return end
@@ -511,10 +512,8 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
     end
 end)
 
--- Estado inicial visível
 setLoaderVisible(true)
 
--- Esconder botão de fechar padrão do WindUI (para só a keybind fechar)
 task.spawn(function()
     task.wait(0.2)
     local gui = getLoaderGui()
