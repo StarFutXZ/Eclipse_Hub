@@ -392,22 +392,22 @@ pcall(function()
 end)
 
 -- ==========================================
--- 8. ABAS DOS JOGOS (ESCONDER / MOSTRAR ABAIXO DE JOGOS)
+-- 8. ABAS DOS JOGOS (BOTÃO ESCONDER / MOSTRAR ABAIXO DE JOGOS)
 -- ==========================================
-local gamesExpanded = false -- false = abas abaixo de Jogos escondidas; true = visíveis
+local gamesExpanded = false -- false = abas de jogos escondidas; true = visíveis
 
 local GamesFolderTab = Window:Tab({ Title = "Jogos", Icon = "folder" })
 GamesFolderTab:Paragraph({
     Title = "Pasta de Jogos",
-    Desc = "Usa o botão abaixo para esconder ou mostrar todas as abas de jogos (Blade Ball, etc.) que ficam abaixo de Jogos."
+    Desc = "Clica no botão abaixo para esconder ou mostrar todas as abas de jogos em baixo."
 })
 
-local toggleGamesVisibility: () -> () = function() end
-local jogosToggleBtn = GamesFolderTab:Button({
-    Title = "Esconder / Mostrar Jogos Abaixo",
-    Desc = "Estado atual: Escondido",
+local toggleGamesTabs: () -> () = function() end
+local toggleBtn = GamesFolderTab:Button({
+    Title = "Esconder / Mostrar Abas de Jogos",
+    Desc = "Estado: Escondido",
     Callback = function()
-        toggleGamesVisibility()
+        toggleGamesTabs()
     end,
 })
 
@@ -443,7 +443,7 @@ end
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
 
 -- ==========================================
--- CONTROLE DIRETO DAS LINHAS DE JOGOS ABAIXO DE "JOGOS"
+-- CONTROLE REAL DAS ABAS DE JOGOS ABAIXO DE "JOGOS"
 -- ==========================================
 task.spawn(function()
     task.wait(1.5)
@@ -451,53 +451,63 @@ task.spawn(function()
     local gui = getLoaderGui()
     if not gui then return end
 
-    local gameNameSet: {[string]: boolean} = {}
+    local gameLookup: {[string]: boolean} = {}
     for _, gName in ipairs(Games) do
-        gameNameSet[gName] = true
+        gameLookup[gName] = true
     end
 
-    local targetGameRows: {GuiObject} = {}
+    local gameSidebarFrames: {GuiObject} = {}
 
-    local function findGameRow(label: TextLabel): GuiObject?
-        local curr: Instance? = label.Parent
-        while curr and curr ~= gui do
-            if curr:IsA("GuiObject") and curr.Parent then
-                local parent = curr.Parent
-                if parent:IsA("ScrollingFrame") or parent.Name:lower():find("tab") or parent.Name:lower():find("list") or parent.Name:lower():find("side") then
-                    return curr
+    local function resolveDirectListItem(label: TextLabel): GuiObject?
+        local node: Instance? = label
+        local lastGui: GuiObject? = nil
+
+        while node and node ~= gui do
+            if node:IsA("GuiObject") then
+                local parent = node.Parent
+                if parent then
+                    local hasListLayout = false
+                    for _, sibling in ipairs(parent:GetChildren()) do
+                        if sibling:IsA("UIListLayout") then
+                            hasListLayout = true
+                            break
+                        end
+                    end
+                    if hasListLayout then
+                        return node
+                    end
                 end
+                lastGui = node
             end
-            curr = curr.Parent
+            node = node.Parent
         end
-        if label.Parent and label.Parent:IsA("GuiObject") then
-            return label.Parent
-        end
-        return nil
+
+        return lastGui
     end
 
-    for _, desc in ipairs(gui:GetDescendants()) do
-        if desc:IsA("TextLabel") and gameNameSet[desc.Text] then
-            local row = findGameRow(desc)
-            if row and not table.find(targetGameRows, row) then
-                table.insert(targetGameRows, row)
+    for _, obj in ipairs(gui:GetDescendants()) do
+        if obj:IsA("TextLabel") and gameLookup[obj.Text] then
+            local rowFrame = resolveDirectListItem(obj)
+            if rowFrame and not table.find(gameSidebarFrames, rowFrame) then
+                table.insert(gameSidebarFrames, rowFrame)
             end
         end
     end
 
-    local function syncGameRows()
-        for _, row in ipairs(targetGameRows) do
-            if row and row.Parent and row.Visible ~= gamesExpanded then
-                row.Visible = gamesExpanded
+    local function applyGameTabsState()
+        for _, frame in ipairs(gameSidebarFrames) do
+            if frame and frame.Parent and frame.Visible ~= gamesExpanded then
+                frame.Visible = gamesExpanded
             end
         end
         pcall(function()
-            jogosToggleBtn:SetDesc("Estado atual: " .. (gamesExpanded and "Visível" or "Escondido"))
+            toggleBtn:SetDesc("Estado: " .. (gamesExpanded and "Mostrado" or "Escondido"))
         end)
     end
 
-    toggleGamesVisibility = function()
+    toggleGamesTabs = function()
         gamesExpanded = not gamesExpanded
-        syncGameRows()
+        applyGameTabsState()
         if not gamesExpanded then
             task.defer(function()
                 pcall(function()
@@ -509,13 +519,13 @@ task.spawn(function()
         end
     end
 
-    syncGameRows()
+    applyGameTabsState()
 
     RunService.RenderStepped:Connect(function()
         if not gui or not gui.Parent then return end
-        for _, row in ipairs(targetGameRows) do
-            if row and row.Parent and row.Visible ~= gamesExpanded then
-                row.Visible = gamesExpanded
+        for _, frame in ipairs(gameSidebarFrames) do
+            if frame and frame.Parent and frame.Visible ~= gamesExpanded then
+                frame.Visible = gamesExpanded
             end
         end
     end)
