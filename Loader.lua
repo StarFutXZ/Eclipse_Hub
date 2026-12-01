@@ -392,25 +392,8 @@ pcall(function()
 end)
 
 -- ==========================================
--- 8. ABAS DOS JOGOS (ESCONDER / MOSTRAR ABAIXO DE JOGOS)
+-- 8. ABAS DOS JOGOS (BOTÃO REAL DE ESCONDER / MOSTRAR)
 -- ==========================================
-local gamesExpanded = false -- false = abas abaixo de Jogos escondidas; true = visíveis
-
-local GamesFolderTab = Window:Tab({ Title = "Jogos", Icon = "folder" })
-GamesFolderTab:Paragraph({
-    Title = "Pasta de Jogos",
-    Desc = "Clica no botão abaixo para esconder ou mostrar todas as abas abaixo de Jogos."
-})
-
-local toggleGamesTabs: () -> () = function() end
-local toggleBtn = GamesFolderTab:Button({
-    Title = "Esconder / Mostrar Abas de Jogos",
-    Desc = "Estado: Escondido",
-    Callback = function()
-        toggleGamesTabs()
-    end,
-})
-
 local gameTabNames = {}
 for _, gameName in ipairs(Games) do
     table.insert(gameTabNames, gameName)
@@ -443,7 +426,7 @@ end
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
 
 -- ==========================================
--- OCULTAR REAL DE TUDO ABAIXO DE "JOGOS" NA SIDEBAR
+-- BOTÃO "JOGOS" NA SIDEBAR QUE ESCONDE E MOSTRA TUDO ABAIXO DELE
 -- ==========================================
 task.spawn(function()
     task.wait(1.5)
@@ -456,10 +439,10 @@ task.spawn(function()
         gameNameSet[gName] = true
     end
 
-    local jogosRow: GuiObject? = nil
+    local firstGameLabel: TextLabel? = nil
     local gameRows: {GuiObject} = {}
 
-    local function findTabRow(label: TextLabel): GuiObject?
+    local function findListRow(label: TextLabel): GuiObject?
         local curr: Instance? = label.Parent
         while curr and curr ~= gui do
             if curr:IsA("GuiObject") and curr.Parent then
@@ -477,78 +460,120 @@ task.spawn(function()
     end
 
     for _, desc in ipairs(gui:GetDescendants()) do
-        if desc:IsA("TextLabel") then
-            if desc.Text == "Jogos" and not jogosRow then
-                jogosRow = findTabRow(desc)
-            elseif gameNameSet[desc.Text] then
-                local row = findTabRow(desc)
-                if row and not table.find(gameRows, row) then
-                    table.insert(gameRows, row)
-                end
+        if desc:IsA("TextLabel") and gameNameSet[desc.Text] then
+            if not firstGameLabel then
+                firstGameLabel = desc
+            end
+            local row = findListRow(desc)
+            if row and not table.find(gameRows, row) then
+                table.insert(gameRows, row)
             end
         end
     end
 
-    -- Fallback extra: qualquer linha cujo AbsolutePosition.Y fique abaixo de jogosRow dentro do mesmo container
-    if jogosRow and jogosRow.Parent then
-        local jogosY = jogosRow.AbsolutePosition.Y + jogosRow.AbsoluteSize.Y * 0.5
-        for _, child in ipairs(jogosRow.Parent:GetChildren()) do
-            if child:IsA("GuiObject") and child ~= jogosRow then
-                if child.AbsolutePosition.Y > jogosY and not table.find(gameRows, child) then
-                    table.insert(gameRows, child)
-                end
-            end
-        end
-    end
+    if not firstGameLabel then return end
+    local firstGameRow = findListRow(firstGameLabel)
+    if not firstGameRow or not firstGameRow.Parent then return end
 
-    local savedSizes: {[GuiObject]: UDim2} = {}
+    local listContainer = firstGameRow.Parent
+    local templateRow: GuiObject? = nil
     for _, row in ipairs(gameRows) do
-        savedSizes[row] = row.Size
+        if row.Parent == listContainer then
+            templateRow = row
+            break
+        end
+    end
+    if not templateRow then templateRow = firstGameRow end
+
+    -- Inclui qualquer item da lista abaixo de Jogos que não tenha sido apanhado
+    local jogsExpanded = false
+
+    local jogosBtn = Instance.new("TextButton")
+    jogosBtn.Name = "JogosCollapseButton"
+    jogosBtn.Text = ""
+    jogosBtn.AutoButtonColor = false
+    jogosBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 36)
+    jogosBtn.BackgroundTransparency = 0.25
+    jogosBtn.BorderSizePixel = 0
+    jogosBtn.Size = UDim2.new(1, 0, 0, math.max(templateRow.AbsoluteSize.Y, 34))
+    jogosBtn.LayoutOrder = math.max((templateRow.LayoutOrder or 1) - 1, 0)
+    jogosBtn.Parent = listContainer
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = jogosBtn
+
+    local padding = Instance.new("UIPadding")
+    padding.PaddingLeft = UDim.new(0, 10)
+    padding.PaddingRight = UDim.new(0, 10)
+    padding.Parent = jogosBtn
+
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Size = UDim2.new(1, -24, 1, 0)
+    label.Position = UDim2.new(0, 0, 0, 0)
+    label.Font = Enum.Font.GothamMedium
+    label.TextSize = 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.TextColor3 = Color3.fromRGB(235, 235, 240)
+    label.Text = "📁  Jogos"
+    label.Parent = jogosBtn
+
+    local arrow = Instance.new("TextLabel")
+    arrow.BackgroundTransparency = 1
+    arrow.Size = UDim2.new(0, 20, 1, 0)
+    arrow.Position = UDim2.new(1, -20, 0, 0)
+    arrow.Font = Enum.Font.GothamBold
+    arrow.TextSize = 13
+    arrow.TextXAlignment = Enum.TextXAlignment.Right
+    arrow.TextColor3 = Color3.fromRGB(185, 185, 195)
+    arrow.Text = "▸"
+    arrow.Parent = jogosBtn
+
+    local allBelowRows: {GuiObject} = {}
+    for _, child in ipairs(listContainer:GetChildren()) do
+        if child:IsA("GuiObject") and child ~= jogosBtn then
+            if child.LayoutOrder >= jogosBtn.LayoutOrder or table.find(gameRows, child) then
+                table.insert(allBelowRows, child)
+            end
+        end
     end
 
-    local function applyVisibilityState()
-        for _, row in ipairs(gameRows) do
-            if row and row.Parent then
-                row.Visible = gamesExpanded
-                if not gamesExpanded then
-                    row.Size = UDim2.new(savedSizes[row] and savedSizes[row].X.Scale or 1, savedSizes[row] and savedSizes[row].X.Offset or 0, 0, 0)
+    local savedHeights: {[GuiObject]: number} = {}
+    for _, r in ipairs(allBelowRows) do
+        savedHeights[r] = r.Size.Y.Offset > 0 and r.Size.Y.Offset or math.max(r.AbsoluteSize.Y, 32)
+    end
+
+    local function applyJogosState()
+        arrow.Text = jogsExpanded and "▾" or "▸"
+        for _, r in ipairs(allBelowRows) do
+            if r and r.Parent then
+                r.Visible = jogsExpanded
+                if jogsExpanded then
+                    r.Size = UDim2.new(1, 0, 0, savedHeights[r] or 32)
                 else
-                    if savedSizes[row] then
-                        row.Size = savedSizes[row]
-                    end
+                    r.Size = UDim2.new(1, 0, 0, 0)
                 end
             end
         end
-        pcall(function()
-            toggleBtn:SetDesc("Estado: " .. (gamesExpanded and "Mostrado" or "Escondido"))
-        end)
     end
 
-    toggleGamesTabs = function()
-        gamesExpanded = not gamesExpanded
-        applyVisibilityState()
-        if not gamesExpanded then
-            task.defer(function()
-                pcall(function()
-                    if GamesFolderTab and GamesFolderTab.Select then
-                        GamesFolderTab:Select()
-                    end
-                end)
-            end)
-        end
-    end
+    applyJogosState()
 
-    applyVisibilityState()
+    jogosBtn.MouseButton1Click:Connect(function()
+        jogsExpanded = not jogsExpanded
+        applyJogosState()
+    end)
 
     RunService.RenderStepped:Connect(function()
         if not gui or not gui.Parent then return end
-        for _, row in ipairs(gameRows) do
-            if row and row.Parent then
-                if row.Visible ~= gamesExpanded then
-                    row.Visible = gamesExpanded
+        for _, r in ipairs(allBelowRows) do
+            if r and r.Parent then
+                if r.Visible ~= jogsExpanded then
+                    r.Visible = jogsExpanded
                 end
-                if not gamesExpanded and row.Size.Y.Offset ~= 0 then
-                    row.Size = UDim2.new(row.Size.X.Scale, row.Size.X.Offset, 0, 0)
+                if not jogsExpanded and r.Size.Y.Offset ~= 0 then
+                    r.Size = UDim2.new(1, 0, 0, 0)
                 end
             end
         end
