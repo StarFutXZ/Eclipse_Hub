@@ -394,7 +394,7 @@ end)
 -- 8. ABAS DOS JOGOS (BOTÃO TOGGLE REAL)
 -- ==========================================
 local GamesFolderTab = Window:Tab({ Title = "Jogos ▸", Icon = "folder" })
-GamesFolderTab:Paragraph({ Title = "Pasta de Jogos", Desc = "Usa 'Jogos' na sidebar para esconder ou mostrar tudo o que está abaixo." })
+GamesFolderTab:Paragraph({ Title = "Pasta de Jogos", Desc = "Clique em 'Jogos' na sidebar para esconder ou mostrar tudo o que está abaixo." })
 
 local gameTabNames = {}
 for _, gameName in ipairs(Games) do
@@ -436,61 +436,71 @@ task.spawn(function()
     local gui = getLoaderGui()
     if not gui then return end
 
-    local gamesExpanded = false -- false = escondido ao iniciar; true = visível
+    local gamesExpanded = false -- false = tudo abaixo de Jogos escondido ao iniciar
 
-    local function findJogosRow(root: Instance): GuiObject?
-        for _, v in ipairs(root:GetDescendants()) do
-            if v:IsA("TextLabel") and (v.Text == "Jogos" or v.Text:match("^Jogos%s*[▸▾]?$")) then
-                local current: Instance? = v
-                while current and current ~= root do
-                    if current:IsA("GuiObject") and current.Parent and current.Parent:IsA("GuiObject") then
-                        local p = current.Parent
-                        if p:IsA("ScrollingFrame") or p.Name:lower():find("tab") or p.Name:lower():find("list") or p.Name:lower():find("side") then
-                            return current
-                        end
-                    end
-                    current = current.Parent
-                end
-                if v.Parent and v.Parent:IsA("GuiObject") then
-                    return v.Parent
-                end
-            end
-        end
-        return nil
-    end
-
-    local jogosRow = findJogosRow(gui)
-    if not jogosRow or not jogosRow.Parent then return end
-
-    local sidebarContainer = jogosRow.Parent
-
-    -- Esconde o conteúdo vazio da aba "Jogos" se o utilizador clicar nela antes de bloquear
-    pcall(function()
-        if GamesFolderTab.Hide then GamesFolderTab:Hide() end
-    end)
-
-    -- Coleta tudo o que está visualmente abaixo de "Jogos" na sidebar
-    local belowItems: {GuiObject} = {}
-    local foundJogos = false
-
-    for _, child in ipairs(sidebarContainer:GetChildren()) do
-        if child == jogosRow then
-            foundJogos = true
-        elseif foundJogos and child:IsA("GuiObject") then
-            table.insert(belowItems, child)
-        end
-    end
-
-    -- Atualiza indicador visual na própria linha "Jogos" para parecer botão de expandir/recolher
     local jogosLabel: TextLabel? = nil
-    for _, desc in ipairs(jogosRow:GetDescendants()) do
+    for _, desc in ipairs(gui:GetDescendants()) do
         if desc:IsA("TextLabel") and (desc.Text == "Jogos" or desc.Text:match("^Jogos%s*[▸▾]?$")) then
             jogosLabel = desc
             break
         end
     end
+    if not jogosLabel then return end
 
-    local function updateArrow()
+    -- Sobe até ao container que guarda todas as linhas da sidebar e identifica a linha exata de "Jogos"
+    local jogosRow: GuiObject? = nil
+    local sidebarContainer: Instance? = nil
+
+    local curr: Instance? = jogosLabel
+    while curr and curr ~= gui do
+        if curr:IsA("GuiObject") and curr.Parent then
+            local p = curr.Parent
+            local layoutCount = 0
+            local rowCount = 0
+            for _, ch in ipairs(p:GetChildren()) do
+                if ch:IsA("UIListLayout") then
+                    layoutCount += 1
+                elseif ch:IsA("GuiObject") then
+                    rowCount += 1
+                end
+            end
+            if layoutCount > 0 and rowCount >= 3 then
+                jogosRow = curr
+                sidebarContainer = p
+                break
+            end
+        end
+        curr = curr.Parent
+    end
+
+    if not jogosRow or not sidebarContainer then return end
+
+    -- Coleta todos os itens visuais da sidebar que aparecem DEPOIS de "Jogos" (ordenados por LayoutOrder / AbsolutePosition.Y)
+    local belowItems: {GuiObject} = {}
+    local foundJogos = false
+
+    local orderedChildren: {GuiObject} = {}
+    for _, ch in ipairs(sidebarContainer:GetChildren()) do
+        if ch:IsA("GuiObject") then
+            table.insert(orderedChildren, ch)
+        end
+    end
+    table.sort(orderedChildren, function(a, b)
+        if a.LayoutOrder ~= b.LayoutOrder then
+            return a.LayoutOrder < b.LayoutOrder
+        end
+        return a.AbsolutePosition.Y < b.AbsolutePosition.Y
+    end)
+
+    for _, child in ipairs(orderedChildren) do
+        if child == jogosRow then
+            foundJogos = true
+        elseif foundJogos then
+            table.insert(belowItems, child)
+        end
+    end
+
+    local function updateLabel()
         if jogosLabel then
             jogosLabel.Text = gamesExpanded and "Jogos ▾" or "Jogos ▸"
         end
@@ -502,48 +512,57 @@ task.spawn(function()
                 item.Visible = visible
             end
         end
-        updateArrow()
+        updateLabel()
     end
 
     setBelowVisible(gamesExpanded)
 
+    -- Acha o GuiButton real dentro ou acima de jogosRow e bloqueia Sink/ativação padrão da aba
+    local triggerButton: GuiButton? = nil
+    if jogosRow:IsA("GuiButton") then
+        triggerButton = jogosRow
+    else
+        triggerButton = jogosRow:FindFirstChildWhichIsA("GuiButton", true)
+    end
+
     local lastToggle = 0
-    local function toggleGamesFolder()
+    local function toggleFolder()
         local now = os.clock()
-        if now - lastToggle < 0.12 then return end
+        if now - lastToggle < 0.1 then return end
         lastToggle = now
 
         gamesExpanded = not gamesExpanded
         setBelowVisible(gamesExpanded)
-
-        -- Se o WindUI abriu o painel vazio de "Jogos", volta automaticamente para a aba anterior visível
-        pcall(function()
-            if LogTab and LogTab.Select and not gamesExpanded then
-                -- mantém seleção atual se não estiver em Jogos
-            end
-        end)
     end
 
-    -- Cria um botão invisível por cima de jogosRow com ZIndex alto para interceptar o clique antes de abrir tab vazia
-    local hitBtn = Instance.new("TextButton")
-    hitBtn.Name = "JogosCollapseHitbox"
-    hitBtn.BackgroundTransparency = 1
-    hitBtn.Text = ""
-    hitBtn.AutoButtonColor = false
-    hitBtn.Size = UDim2.fromScale(1, 1)
-    hitBtn.Position = UDim2.fromScale(0, 0)
-    hitBtn.ZIndex = 999
-    hitBtn.Active = true
-    hitBtn.Parent = jogosRow
+    -- Botão de captura invisível posicionado sobre jogosRow com Active = true
+    local captureBtn = Instance.new("TextButton")
+    captureBtn.Name = "JogosFolderToggleBtn"
+    captureBtn.Text = ""
+    captureBtn.BackgroundTransparency = 1
+    captureBtn.AutoButtonColor = false
+    captureBtn.Active = true
+    captureBtn.Modal = false
+    captureBtn.ZIndex = (jogosRow.ZIndex or 1) + 50
+    captureBtn.Size = UDim2.new(1, 0, 1, 0)
+    captureBtn.Position = UDim2.new(0, 0, 0, 0)
+    captureBtn.Parent = jogosRow
 
-    hitBtn.MouseButton1Click:Connect(toggleGamesFolder)
-    hitBtn.Activated:Connect(toggleGamesFolder)
+    local function syncCaptureSize()
+        if jogosRow.AbsoluteSize.X > 0 and jogosRow.AbsoluteSize.Y > 0 then
+            captureBtn.Size = UDim2.fromOffset(jogosRow.AbsoluteSize.X, jogosRow.AbsoluteSize.Y)
+        end
+    end
+    syncCaptureSize()
+    jogosRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCaptureSize)
 
-    -- Garante que o hitbox continua cobrindo a linha mesmo que o layout redimensione
-    jogosRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-        hitBtn.Size = UDim2.fromOffset(jogosRow.AbsoluteSize.X, jogosRow.AbsoluteSize.Y)
-    end)
-    hitBtn.Size = UDim2.fromOffset(jogosRow.AbsoluteSize.X, jogosRow.AbsoluteSize.Y)
+    captureBtn.MouseButton1Down:Connect(toggleFolder)
+    captureBtn.Activated:Connect(toggleFolder)
+
+    if triggerButton then
+        triggerButton.Active = false
+        triggerButton.MouseButton1Click:Connect(toggleFolder)
+    end
 end)
 
 -- ==========================================
