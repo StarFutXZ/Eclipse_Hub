@@ -394,7 +394,7 @@ end)
 -- 8. ABAS DOS JOGOS (COM PASTA COLAPSÁVEL)
 -- ==========================================
 local GamesFolderTab = Window:Tab({ Title = "Jogos", Icon = "folder" })
-GamesFolderTab:Paragraph({ Title = "Pasta de Jogos", Desc = "Clique na aba 'Jogos' no menu lateral para abrir ou fechar a lista de jogos." })
+GamesFolderTab:Paragraph({ Title = "Pasta de Jogos", Desc = "Clique na aba 'Jogos' no menu lateral para esconder ou mostrar tudo o que está abaixo." })
 
 local gameTabNames = {}
 for _, gameName in ipairs(Games) do
@@ -428,52 +428,92 @@ end
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
 
 -- ==========================================
--- LÓGICA DA PASTA (ESCONDER/MOSTRAR ABAS)
+-- LÓGICA DA PASTA (ESCONDER/MOSTRAR TUDO ABAIXO DE "JOGOS")
 -- ==========================================
 task.spawn(function()
     task.wait(2) -- Aguarda o WindUI construir a UI completa
-    
+
     local gui = getLoaderGui()
     if not gui then return end
-    
+
+    -- Começa colapsado (false = tudo abaixo de Jogos escondido; true = visível)
     local gamesExpanded = false
-    local gameRows = {}
-    
-    -- Função robusta para achar a Row (linha) do botão na Sidebar
-    local function getRowByText(text)
-        for _, v in ipairs(gui:GetDescendants()) do
+
+    local function getRowByText(root: Instance, text: string): GuiObject?
+        for _, v in ipairs(root:GetDescendants()) do
             if v:IsA("TextLabel") and v.Text == text then
-                local parent = v.Parent
-                -- Sobe até achar o Frame que é filho direto do ScrollingFrame
-                while parent and parent ~= gui do
-                    if parent.Parent and (parent.Parent:IsA("ScrollingFrame") or parent.Parent.Name == "TabList" or parent.Parent.Name == "SideBar") then
-                        return parent
+                local current: Instance? = v
+                while current and current ~= root do
+                    if current:IsA("GuiObject") and current.Parent and current.Parent:IsA("GuiObject") then
+                        local p = current.Parent
+                        if p:IsA("ScrollingFrame") or p.Name:lower():find("tab") or p.Name:lower():find("list") or p.Name:lower():find("side") then
+                            return current
+                        end
                     end
-                    parent = parent.Parent
+                    current = current.Parent
                 end
-                return v.Parent -- Fallback seguro para WindUI patterns
+                if v.Parent and v.Parent:IsA("GuiObject") then
+                    return v.Parent
+                end
             end
         end
         return nil
     end
 
-    -- Encontra todas as abas dos jogos, guarda e esconde
-    for _, gameName in ipairs(Games) do
-        local row = getRowByText(gameName)
-        if row then
-            table.insert(gameRows, row)
-            row.Visible = false
+    local jogosRow = getRowByText(gui, "Jogos")
+    if not jogosRow then return end
+
+    local sidebarContainer = jogosRow.Parent
+    if not sidebarContainer then return end
+
+    -- Coleta todos os elementos irmãos (abas, separadores, labels) que vêm DEPOIS da linha "Jogos"
+    local belowJogosRows: {GuiObject} = {}
+    local foundJogos = false
+
+    for _, child in ipairs(sidebarContainer:GetChildren()) do
+        if child == jogosRow then
+            foundJogos = true
+        elseif foundJogos and child:IsA("GuiObject") then
+            -- Ignora layouts puros (UIListLayout, UIPadding, etc. já não são GuiObject, mas verificamos visibilidade segura)
+            table.insert(belowJogosRows, child)
         end
     end
 
-    -- Encontra a aba "Jogos" para adicionar o evento de clique
-    local jogosRow = getRowByText("Jogos")
-    if jogosRow then
-        local btn = jogosRow:FindFirstChildWhichIsA("TextButton") or jogosRow:FindFirstChildWhichIsA("ImageButton") or jogosRow
-        btn.MouseButton1Click:Connect(function()
-            gamesExpanded = not gamesExpanded
-            for _, row in ipairs(gameRows) do
-                row.Visible = gamesExpanded
+    local function setBelowJogosVisible(visible: boolean)
+        for _, row in ipairs(belowJogosRows) do
+            if row and row.Parent then
+                row.Visible = visible
+            end
+        end
+    end
+
+    -- Aplica estado inicial escondido
+    setBelowJogosVisible(gamesExpanded)
+
+    -- Conecta clique / toque em qualquer botão ou área clicável dentro de jogosRow
+    local connectedButtons: {[GuiObject]: boolean} = {}
+
+    local function hookClickable(obj: Instance)
+        if obj:IsA("GuiButton") and not connectedButtons[obj] then
+            connectedButtons[obj] = true
+            obj.MouseButton1Click:Connect(function()
+                gamesExpanded = not gamesExpanded
+                setBelowJogosVisible(gamesExpanded)
+            end)
+        end
+    end
+
+    hookClickable(jogosRow)
+    for _, desc in ipairs(jogosRow:GetDescendants()) do
+        hookClickable(desc)
+    end
+
+    -- Fallback caso a linha inteira não tenha um GuiButton direto
+    if next(connectedButtons) == nil and jogosRow:IsA("GuiObject") then
+        jogosRow.InputBegan:Connect(function(input: InputObject)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                gamesExpanded = not gamesExpanded
+                setBelowJogosVisible(gamesExpanded)
             end
         end)
     end
