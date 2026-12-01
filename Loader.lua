@@ -618,7 +618,7 @@ for _, gameName in ipairs(Games) do
 end
 
 -- ==========================================
--- 10. BARRA DE PESQUISA DIRETA ABAIXO DE CONFIGURAÇÕES
+-- 10. BARRA DE PESQUISA DIRETA ABAIXO DE CONFIGURAÇÕES (REVISADA)
 -- ==========================================
 task.spawn(function()
 	local gui: ScreenGui? = nil
@@ -634,79 +634,63 @@ task.spawn(function()
 		return
 	end
 
-	-- Encontra o elemento de texto "Configurações" e o respetivo contentor de lista
-	local settingsTextObj: GuiObject? = nil
-	local targetContainer: GuiObject? = nil
+	-- Localiza o ScrollingFrame da barra lateral que contém Configurações e jogos
+	local sideScroll: ScrollingFrame? = nil
+	local settingsText: GuiObject? = nil
 
 	for _, desc in ipairs(gui:GetDescendants()) do
-		if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and string.find(string.lower(desc.Text), "config", 1, true) then
-			-- Garante que o pai/ancestral é um contentor de lista (ScrollingFrame ou Frame com UIListLayout)
-			local cur: Instance? = desc.Parent
-			while cur and cur ~= gui do
-				if cur:IsA("GuiObject") then
-					local hasLayout = cur:FindFirstChildWhichIsA("UIListLayout") ~= nil
-					if cur:IsA("ScrollingFrame") or hasLayout then
-						settingsTextObj = desc
-						targetContainer = cur
-						break
+		if desc:IsA("ScrollingFrame") then
+			local foundCfg: GuiObject? = nil
+			local foundGame = false
+			for _, sub in ipairs(desc:GetDescendants()) do
+				if sub:IsA("TextLabel") or sub:IsA("TextButton") then
+					local lower = string.lower(sub.Text)
+					if string.find(lower, "config", 1, true) then
+						foundCfg = sub
+					else
+						for _, gName in ipairs(Games) do
+							if string.find(lower, string.lower(gName), 1, true) then
+								foundGame = true
+								break
+							end
+						end
 					end
 				end
-				cur = cur.Parent
 			end
-			if targetContainer then
+			if foundCfg and foundGame then
+				sideScroll = desc
+				settingsText = foundCfg
 				break
 			end
 		end
 	end
 
-	if not targetContainer or not settingsTextObj then
-		warn("[Eclipse Hub Search] Contentor de Configurações não encontrado.")
+	if not sideScroll or not settingsText then
+		warn("[Eclipse Hub Search] Barra lateral com Configurações e jogos não encontrada.")
 		return
 	end
 
-	-- Remove instâncias anteriores caso o script seja executado novamente
-	for _, name in ipairs({ "CustomSearchButton", "CustomSidebarSearch" }) do
-		local old = targetContainer:FindFirstChild(name)
-		if old then
-			old:Destroy()
+	-- Encontra o item filho direto de sideScroll que contém Configurações
+	local settingsItem: GuiObject? = nil
+	for _, child in ipairs(sideScroll:GetChildren()) do
+		if child:IsA("GuiObject") and settingsText:IsDescendantOf(child) then
+			settingsItem = child
+			break
 		end
 	end
 
-	-- Localiza o filho direto de targetContainer que contém "Configurações"
-	local settingsRow: GuiObject? = nil
-	local directChildren: { GuiObject } = {}
-	for _, ch in ipairs(targetContainer:GetChildren()) do
-		if ch:IsA("GuiObject") and not ch:IsA("UIListLayout") and not ch:IsA("UIPadding") then
-			table.insert(directChildren, ch)
-			if settingsTextObj:IsDescendantOf(ch) then
-				settingsRow = ch
+	-- Remove instâncias anteriores caso o script seja executado novamente
+	for _, oldName in ipairs({ "CustomSearchButton", "CustomSidebarSearch" }) do
+		for _, existing in ipairs(gui:GetDescendants()) do
+			if existing.Name == oldName then
+				existing:Destroy()
 			end
 		end
 	end
 
-	-- Ordena os filhos diretos pela posição vertical atual ou LayoutOrder
-	table.sort(directChildren, function(a, b)
-		if a.LayoutOrder ~= b.LayoutOrder then
-			return a.LayoutOrder < b.LayoutOrder
-		end
-		return a.AbsolutePosition.Y < b.AbsolutePosition.Y
-	end)
+	local settingsOrder = if settingsItem then settingsItem.LayoutOrder else 2
 
-	-- Reatribui LayoutOrder sequencial de 10 em 10 para evitar colisões com LayoutOrder = 0
-	local nextOrder = 10
-	local buttonOrder = 25
-	local boxOrder = 35
-
-	for _, obj in ipairs(directChildren) do
-		obj.LayoutOrder = nextOrder
-		if obj == settingsRow then
-			buttonOrder = nextOrder + 5
-			boxOrder = nextOrder + 6
-		end
-		nextOrder += 10
-	end
-
-	-- Botão "Pesquisar" logo abaixo de Configurações (não abre aba à direita)
+	-- Botão "Pesquisar" na barra lateral logo após Configurações (sem abrir aba à direita)
 	local SearchButton = Instance.new("TextButton")
 	SearchButton.Name = "CustomSearchButton"
 	SearchButton.Size = UDim2.new(1, -12, 0, 32)
@@ -717,14 +701,14 @@ task.spawn(function()
 	SearchButton.Font = Enum.Font.GothamMedium
 	SearchButton.TextSize = 13
 	SearchButton.TextXAlignment = Enum.TextXAlignment.Left
-	SearchButton.LayoutOrder = buttonOrder
-	SearchButton.Parent = targetContainer
+	SearchButton.LayoutOrder = settingsOrder + 1
+	SearchButton.Parent = sideScroll
 
 	local btnCorner = Instance.new("UICorner")
 	btnCorner.CornerRadius = UDim.new(0, 6)
 	btnCorner.Parent = SearchButton
 
-	-- Caixa de texto de pesquisa logo abaixo do botão "Pesquisar"
+	-- Caixa de texto logo abaixo do botão Pesquisar na barra lateral
 	local SearchBox = Instance.new("TextBox")
 	SearchBox.Name = "CustomSidebarSearch"
 	SearchBox.Size = UDim2.new(1, -12, 0, 32)
@@ -738,9 +722,9 @@ task.spawn(function()
 	SearchBox.Font = Enum.Font.Gotham
 	SearchBox.TextSize = 13
 	SearchBox.TextXAlignment = Enum.TextXAlignment.Left
-	SearchBox.LayoutOrder = boxOrder
+	SearchBox.LayoutOrder = settingsOrder + 2
 	SearchBox.Visible = false
-	SearchBox.Parent = targetContainer
+	SearchBox.Parent = sideScroll
 
 	local boxPadding = Instance.new("UIPadding")
 	boxPadding.PaddingLeft = UDim.new(0, 10)
@@ -751,38 +735,42 @@ task.spawn(function()
 	boxCorner.CornerRadius = UDim.new(0, 6)
 	boxCorner.Parent = SearchBox
 
-	-- Mapeia cada item da lista de jogos na sidebar
-	local gameEntries: { { name: string, guiObj: GuiObject } } = {}
-	for _, child in ipairs(targetContainer:GetChildren()) do
-		if child:IsA("GuiObject") and child ~= SearchButton and child ~= SearchBox and child ~= settingsRow then
-			local matchedGame: string? = nil
-			local isProtected = false
+	local function collectGameEntries()
+		local entries: { { name: string, guiObj: GuiObject } } = {}
+		for _, child in ipairs(sideScroll:GetChildren()) do
+			if child:IsA("GuiObject") and child ~= SearchButton and child ~= SearchBox and child ~= settingsItem then
+				local matchedGame: string? = nil
+				local isProtected = false
 
-			for _, lbl in ipairs(child:GetDescendants()) do
-				if lbl:IsA("TextLabel") or lbl:IsA("TextButton") then
-					local lowerText = string.lower(lbl.Text)
-					if string.find(lowerText, "favorit", 1, true) or string.find(lowerText, "config", 1, true) then
-						isProtected = true
-						break
-					end
-					for _, gName in ipairs(Games) do
-						local lowerGame = string.lower(gName)
-						if lowerText == lowerGame or string.find(lowerText, lowerGame, 1, true) then
-							matchedGame = gName
+				for _, lbl in ipairs(child:GetDescendants()) do
+					if lbl:IsA("TextLabel") or lbl:IsA("TextButton") then
+						local lowerText = string.lower(lbl.Text)
+						if string.find(lowerText, "favorit", 1, true) or string.find(lowerText, "config", 1, true) then
+							isProtected = true
+							break
+						end
+						for _, gName in ipairs(Games) do
+							local lowerGame = string.lower(gName)
+							if lowerText == lowerGame or string.find(lowerText, lowerGame, 1, true) then
+								matchedGame = gName
+								break
+							end
+						end
+						if matchedGame then
 							break
 						end
 					end
-					if matchedGame then
-						break
-					end
+				end
+
+				if not isProtected and matchedGame then
+					table.insert(entries, { name = matchedGame, guiObj = child })
 				end
 			end
-
-			if not isProtected and matchedGame then
-				table.insert(gameEntries, { name = matchedGame, guiObj = child })
-			end
 		end
+		return entries
 	end
+
+	local gameEntries = collectGameEntries()
 
 	local function applyGameFilter(rawQuery: string)
 		local query = string.lower(string.gsub(rawQuery, "^%s*(.-)%s*$", "%1"))
@@ -794,6 +782,14 @@ task.spawn(function()
 			end
 		end
 	end
+
+	sideScroll.ChildAdded:Connect(function()
+		task.wait(0.05)
+		gameEntries = collectGameEntries()
+		if SearchBox.Visible and SearchBox.Text ~= "" then
+			applyGameFilter(SearchBox.Text)
+		end
+	end)
 
 	SearchButton.MouseButton1Click:Connect(function()
 		SearchBox.Visible = not SearchBox.Visible
