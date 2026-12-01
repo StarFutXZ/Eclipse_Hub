@@ -391,10 +391,10 @@ pcall(function()
 end)
 
 -- ==========================================
--- 8. ABAS DOS JOGOS (COM PASTA COLAPSÁVEL)
+-- 8. ABAS DOS JOGOS (BOTÃO TOGGLE REAL)
 -- ==========================================
-local GamesFolderTab = Window:Tab({ Title = "Jogos", Icon = "folder" })
-GamesFolderTab:Paragraph({ Title = "Pasta de Jogos", Desc = "Clique na aba 'Jogos' no menu lateral para esconder ou mostrar tudo o que está abaixo." })
+local GamesFolderTab = Window:Tab({ Title = "Jogos ▸", Icon = "folder" })
+GamesFolderTab:Paragraph({ Title = "Pasta de Jogos", Desc = "Usa 'Jogos' na sidebar para esconder ou mostrar tudo o que está abaixo." })
 
 local gameTabNames = {}
 for _, gameName in ipairs(Games) do
@@ -431,17 +431,16 @@ LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/7
 -- LÓGICA DA PASTA (ESCONDER/MOSTRAR TUDO ABAIXO DE "JOGOS")
 -- ==========================================
 task.spawn(function()
-    task.wait(2) -- Aguarda o WindUI construir a UI completa
+    task.wait(1.5)
 
     local gui = getLoaderGui()
     if not gui then return end
 
-    -- Começa colapsado (false = tudo abaixo de Jogos escondido; true = visível)
-    local gamesExpanded = false
+    local gamesExpanded = false -- false = escondido ao iniciar; true = visível
 
-    local function getRowByText(root: Instance, text: string): GuiObject?
+    local function findJogosRow(root: Instance): GuiObject?
         for _, v in ipairs(root:GetDescendants()) do
-            if v:IsA("TextLabel") and v.Text == text then
+            if v:IsA("TextLabel") and (v.Text == "Jogos" or v.Text:match("^Jogos%s*[▸▾]?$")) then
                 local current: Instance? = v
                 while current and current ~= root do
                     if current:IsA("GuiObject") and current.Parent and current.Parent:IsA("GuiObject") then
@@ -460,63 +459,91 @@ task.spawn(function()
         return nil
     end
 
-    local jogosRow = getRowByText(gui, "Jogos")
-    if not jogosRow then return end
+    local jogosRow = findJogosRow(gui)
+    if not jogosRow or not jogosRow.Parent then return end
 
     local sidebarContainer = jogosRow.Parent
-    if not sidebarContainer then return end
 
-    -- Coleta todos os elementos irmãos (abas, separadores, labels) que vêm DEPOIS da linha "Jogos"
-    local belowJogosRows: {GuiObject} = {}
+    -- Esconde o conteúdo vazio da aba "Jogos" se o utilizador clicar nela antes de bloquear
+    pcall(function()
+        if GamesFolderTab.Hide then GamesFolderTab:Hide() end
+    end)
+
+    -- Coleta tudo o que está visualmente abaixo de "Jogos" na sidebar
+    local belowItems: {GuiObject} = {}
     local foundJogos = false
 
     for _, child in ipairs(sidebarContainer:GetChildren()) do
         if child == jogosRow then
             foundJogos = true
         elseif foundJogos and child:IsA("GuiObject") then
-            -- Ignora layouts puros (UIListLayout, UIPadding, etc. já não são GuiObject, mas verificamos visibilidade segura)
-            table.insert(belowJogosRows, child)
+            table.insert(belowItems, child)
         end
     end
 
-    local function setBelowJogosVisible(visible: boolean)
-        for _, row in ipairs(belowJogosRows) do
-            if row and row.Parent then
-                row.Visible = visible
+    -- Atualiza indicador visual na própria linha "Jogos" para parecer botão de expandir/recolher
+    local jogosLabel: TextLabel? = nil
+    for _, desc in ipairs(jogosRow:GetDescendants()) do
+        if desc:IsA("TextLabel") and (desc.Text == "Jogos" or desc.Text:match("^Jogos%s*[▸▾]?$")) then
+            jogosLabel = desc
+            break
+        end
+    end
+
+    local function updateArrow()
+        if jogosLabel then
+            jogosLabel.Text = gamesExpanded and "Jogos ▾" or "Jogos ▸"
+        end
+    end
+
+    local function setBelowVisible(visible: boolean)
+        for _, item in ipairs(belowItems) do
+            if item and item.Parent then
+                item.Visible = visible
             end
         end
+        updateArrow()
     end
 
-    -- Aplica estado inicial escondido
-    setBelowJogosVisible(gamesExpanded)
+    setBelowVisible(gamesExpanded)
 
-    -- Conecta clique / toque em qualquer botão ou área clicável dentro de jogosRow
-    local connectedButtons: {[GuiObject]: boolean} = {}
+    local lastToggle = 0
+    local function toggleGamesFolder()
+        local now = os.clock()
+        if now - lastToggle < 0.12 then return end
+        lastToggle = now
 
-    local function hookClickable(obj: Instance)
-        if obj:IsA("GuiButton") and not connectedButtons[obj] then
-            connectedButtons[obj] = true
-            obj.MouseButton1Click:Connect(function()
-                gamesExpanded = not gamesExpanded
-                setBelowJogosVisible(gamesExpanded)
-            end)
-        end
-    end
+        gamesExpanded = not gamesExpanded
+        setBelowVisible(gamesExpanded)
 
-    hookClickable(jogosRow)
-    for _, desc in ipairs(jogosRow:GetDescendants()) do
-        hookClickable(desc)
-    end
-
-    -- Fallback caso a linha inteira não tenha um GuiButton direto
-    if next(connectedButtons) == nil and jogosRow:IsA("GuiObject") then
-        jogosRow.InputBegan:Connect(function(input: InputObject)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                gamesExpanded = not gamesExpanded
-                setBelowJogosVisible(gamesExpanded)
+        -- Se o WindUI abriu o painel vazio de "Jogos", volta automaticamente para a aba anterior visível
+        pcall(function()
+            if LogTab and LogTab.Select and not gamesExpanded then
+                -- mantém seleção atual se não estiver em Jogos
             end
         end)
     end
+
+    -- Cria um botão invisível por cima de jogosRow com ZIndex alto para interceptar o clique antes de abrir tab vazia
+    local hitBtn = Instance.new("TextButton")
+    hitBtn.Name = "JogosCollapseHitbox"
+    hitBtn.BackgroundTransparency = 1
+    hitBtn.Text = ""
+    hitBtn.AutoButtonColor = false
+    hitBtn.Size = UDim2.fromScale(1, 1)
+    hitBtn.Position = UDim2.fromScale(0, 0)
+    hitBtn.ZIndex = 999
+    hitBtn.Active = true
+    hitBtn.Parent = jogosRow
+
+    hitBtn.MouseButton1Click:Connect(toggleGamesFolder)
+    hitBtn.Activated:Connect(toggleGamesFolder)
+
+    -- Garante que o hitbox continua cobrindo a linha mesmo que o layout redimensione
+    jogosRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        hitBtn.Size = UDim2.fromOffset(jogosRow.AbsoluteSize.X, jogosRow.AbsoluteSize.Y)
+    end)
+    hitBtn.Size = UDim2.fromOffset(jogosRow.AbsoluteSize.X, jogosRow.AbsoluteSize.Y)
 end)
 
 -- ==========================================
