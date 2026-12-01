@@ -1,7 +1,8 @@
 --!strict
--- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites ]]
+-- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind ]]
 
 local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
 local player = game.Players.LocalPlayer
 
 local function notify(title, text)
@@ -273,7 +274,7 @@ SettingsTab:Dropdown({
 })
 
 -- ==========================================
--- 7. SISTEMA DE FAVORITOS (MENU LIMPO CORRIGIDO)
+-- 7. SISTEMA DE FAVORITOS
 -- ==========================================
 local FavsFile = "EclipseHub_Favs.json"
 local favoritesData = {}
@@ -320,7 +321,6 @@ end
 local favSection = nil
 
 local function refreshFavoritesUI()
-    -- Destruir a secção anterior inteira para evitar duplicados e bugs visuais
     if favSection then
         pcall(function() favSection:Destroy() end)
     end
@@ -366,14 +366,14 @@ FavTab:Dropdown({
             notify("Eclipse", "Adicionado aos Favoritos: " .. data.name)
         end
         saveFavorites()
-        refreshFavoritesUI() -- Atualiza a secção limpa
+        refreshFavoritesUI()
     end
 })
 
 refreshFavoritesUI()
 
 -- ==========================================
--- 8. ABAS DOS JOGOS (LIMPO)
+-- 8. ABAS DOS JOGOS
 -- ==========================================
 for _, gameName in ipairs(Games) do
     local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
@@ -405,7 +405,130 @@ end
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
 
 -- ==========================================
--- 9. EXECUÇÃO DO AUTO EXECUTE AO ABRIR
+-- 9. SISTEMA DE KEYBIND (ABRIR / FECHAR LOADER)
+-- ==========================================
+local KeybindFile = "EclipseHub_Keybind.json"
+local currentToggleKey: Enum.KeyCode = Enum.KeyCode.Insert
+local isLoaderOpen: boolean = true
+local captureActive: boolean = false
+
+-- Carregar config guardada
+if isfile and isfile(KeybindFile) then
+    local ok, content = pcall(readfile, KeybindFile)
+    if ok and content then
+        local parsedOk, parsedData = pcall(function() return HttpService:JSONDecode(content) end)
+        if parsedOk and type(parsedData) == "table" and type(parsedData.key) == "string" then
+            local kc = Enum.KeyCode[parsedData.key]
+            if kc then currentToggleKey = kc end
+        end
+    end
+end
+
+-- Guardar config
+local function saveKeybind()
+    if writefile then
+        pcall(function()
+            writefile(KeybindFile, HttpService:JSONEncode({ key = currentToggleKey.Name }))
+        end)
+    end
+end
+
+-- Encontrar o ScreenGui do loader (fallback robusto)
+local function getLoaderGui(): ScreenGui?
+    local ok, coreGui = pcall(function() return game:GetService("CoreGui") end)
+    if not ok or not coreGui then return nil end
+    for _, v in ipairs(coreGui:GetDescendants()) do
+        if v:IsA("ScreenGui") and (v.Name == "WindUI" or v.Name:find("WindUI") or v.Name:find("Eclipse")) then
+            return v
+        end
+    end
+    return nil
+end
+
+-- Mostrar / esconder loader
+local function setLoaderVisible(visible: boolean)
+    isLoaderOpen = visible
+    local done = false
+
+    pcall(function()
+        if visible then
+            if Window.Open then Window:Open(); done = true end
+        else
+            if Window.Close then Window:Close(); done = true end
+        end
+    end)
+
+    if not done then
+        local gui = getLoaderGui()
+        if gui then
+            gui.Enabled = visible
+        end
+    end
+end
+
+local function toggleLoader()
+    setLoaderVisible(not isLoaderOpen)
+end
+
+-- UI no Settings Tab
+local keyStatusLabel = SettingsTab:Paragraph({
+    Title = "Tecla atual: " .. currentToggleKey.Name,
+    Desc = "Pressione esta tecla em qualquer momento para abrir ou fechar o loader."
+})
+
+local captureBtn = SettingsTab:Button({
+    Title = "Alterar Tecla do Loader",
+    Desc = "Clique aqui e depois pressione a nova tecla que quiser usar.",
+    Callback = function()
+        captureActive = true
+        keyStatusLabel:SetTitle("Tecla atual: " .. currentToggleKey.Name .. " (a capturar...)")
+        captureBtn:SetTitle("Aguardando tecla...")
+        notify("Eclipse", "Pressione a tecla desejada para definir como toggle.")
+    end
+})
+
+local function refreshKeyUI()
+    keyStatusLabel:SetTitle("Tecla atual: " .. currentToggleKey.Name)
+    captureBtn:SetTitle("Alterar Tecla do Loader")
+end
+
+-- Listener global de input
+UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+    if processed then return end
+    if input.KeyCode == Enum.KeyCode.Unknown then return end
+
+    if captureActive then
+        captureActive = false
+        currentToggleKey = input.KeyCode
+        saveKeybind()
+        refreshKeyUI()
+        notify("Eclipse", "Tecla do loader alterada para: " .. input.KeyCode.Name)
+        return
+    end
+
+    if input.KeyCode == currentToggleKey then
+        toggleLoader()
+    end
+end)
+
+-- Estado inicial visível
+setLoaderVisible(true)
+
+-- Esconder botão de fechar padrão do WindUI (para só a keybind fechar)
+task.spawn(function()
+    task.wait(0.2)
+    local gui = getLoaderGui()
+    if gui then
+        for _, v in ipairs(gui:GetDescendants()) do
+            if v:IsA("TextButton") and (v.Name == "Close" or v.Name:find("Close")) then
+                v.Visible = false
+            end
+        end
+    end
+end)
+
+-- ==========================================
+-- 10. EXECUÇÃO DO AUTO EXECUTE AO ABRIR
 -- ==========================================
 if getgenv().AutoExecute ~= nil then
     autoExecData.enabled = getgenv().AutoExecute
