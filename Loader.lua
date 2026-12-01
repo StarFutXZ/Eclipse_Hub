@@ -1,5 +1,5 @@
 --!strict
--- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind ]]
+-- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Search ]]
 
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
@@ -493,6 +493,85 @@ task.spawn(function()
         end
     end
 end)
+
+-- ==========================================
+-- 8.5. SISTEMA DE PESQUISA (aba extra)
+-- ==========================================
+local SearchTab = Window:Tab({ Title = "Pesquisar", Icon = "search" })
+
+SearchTab:Paragraph({ 
+    Title = "Pesquisar Jogos e Scripts", 
+    Desc = "Escreve o nome de um jogo (ex: Blade Ball, Blox Strike) ou de um script para o encontrar rapidamente." 
+})
+
+local searchResultsSection = SearchTab:Section({ Title = "Resultados" })
+local refreshSearchResults
+
+local searchInput = SearchTab:Input({
+    Title = "Pesquisar",
+    Desc = "Filtra os jogos e scripts enquanto escreves.",
+    Placeholder = "Ex: Blade Ball, Dead Rails, Nauru...",
+    Callback = function(text)
+        if refreshSearchResults then
+            refreshSearchResults(text or "")
+        end
+    end
+})
+
+refreshSearchResults = function(query)
+    pcall(function() searchResultsSection:Destroy() end)
+    searchResultsSection = SearchTab:Section({ Title = "Resultados" })
+
+    local q = string.lower(query or "")
+    if q == "" then
+        searchResultsSection:Paragraph({ Title = "Escreve algo para pesquisar...", Desc = "" })
+        return
+    end
+
+    local found = 0
+
+    for _, gameName in ipairs(Games) do
+        local gameMatches = string.find(string.lower(gameName), q, 1, true) ~= nil
+        local scriptsForGame = GameScripts[gameName]
+
+        if scriptsForGame and #scriptsForGame > 0 then
+            for _, scriptInfo in ipairs(scriptsForGame) do
+                local scriptMatches = string.find(string.lower(scriptInfo.name), q, 1, true) ~= nil
+
+                if gameMatches or scriptMatches then
+                    found = found + 1
+                    searchResultsSection:Button({
+                        Title = scriptInfo.name,
+                        Desc = "Jogo: " .. gameName .. "  •  Clique para executar",
+                        Callback = function()
+                            task.spawn(function()
+                                local ok, err = executeScript(scriptInfo.name, scriptInfo.url)
+                                log(ok and ("SEARCH OK: " .. scriptInfo.name) or ("SEARCH ERRO: " .. tostring(err)))
+                                if ok then
+                                    notify("Eclipse", "Executado: " .. scriptInfo.name)
+                                else
+                                    notify("Eclipse ERRO", tostring(err))
+                                end
+                            end)
+                        end,
+                    })
+                end
+            end
+        elseif gameMatches then
+            found = found + 1
+            searchResultsSection:Paragraph({ 
+                Title = gameName, 
+                Desc = "Este jogo ainda não tem scripts." 
+            })
+        end
+    end
+
+    if found == 0 then
+        searchResultsSection:Paragraph({ Title = "Nenhum resultado", Desc = "Tenta outro termo." })
+    end
+end
+
+refreshSearchResults("")
 
 -- ==========================================
 -- BARRA SEPARADORA (Configurações -> Jogos)
