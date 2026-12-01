@@ -35,6 +35,10 @@
     {
       "name": "Nauru Hub",
       "url": "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/Dead%20Rails/Nauru%20Hub"
+    },
+    {
+      "name": "Dara Hub",
+      "url": "https://darahub.pages.dev/api/script/Darahub-DeadRail/Game.lua"
     }
   ],
   "Sniper Arena": [
