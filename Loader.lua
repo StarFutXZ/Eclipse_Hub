@@ -618,7 +618,7 @@ for _, gameName in ipairs(Games) do
 end
 
 -- ==========================================
--- 10. BARRA DE PESQUISA DIRETA NA SIDEBAR (REVISADA)
+-- 10. BARRA DE PESQUISA DIRETA ABAIXO DE CONFIGURAÇÕES
 -- ==========================================
 task.spawn(function()
 	local gui: ScreenGui? = nil
@@ -634,52 +634,79 @@ task.spawn(function()
 		return
 	end
 
-	-- Localiza o ScrollingFrame da barra lateral onde consta "Configurações"
-	local targetScroll: ScrollingFrame? = nil
+	-- Encontra o elemento de texto "Configurações" e o respetivo contentor de lista
+	local settingsTextObj: GuiObject? = nil
+	local targetContainer: GuiObject? = nil
+
 	for _, desc in ipairs(gui:GetDescendants()) do
-		if desc:IsA("ScrollingFrame") then
-			for _, child in ipairs(desc:GetDescendants()) do
-				if (child:IsA("TextLabel") or child:IsA("TextButton")) and string.find(string.lower(child.Text), "config", 1, true) then
-					targetScroll = desc
-					break
+		if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and string.find(string.lower(desc.Text), "config", 1, true) then
+			-- Garante que o pai/ancestral é um contentor de lista (ScrollingFrame ou Frame com UIListLayout)
+			local cur: Instance? = desc.Parent
+			while cur and cur ~= gui do
+				if cur:IsA("GuiObject") then
+					local hasLayout = cur:FindFirstChildWhichIsA("UIListLayout") ~= nil
+					if cur:IsA("ScrollingFrame") or hasLayout then
+						settingsTextObj = desc
+						targetContainer = cur
+						break
+					end
 				end
+				cur = cur.Parent
 			end
-		end
-		if targetScroll then
-			break
+			if targetContainer then
+				break
+			end
 		end
 	end
 
-	if not targetScroll then
-		warn("[Eclipse Hub Search] ScrollingFrame da sidebar não encontrado.")
+	if not targetContainer or not settingsTextObj then
+		warn("[Eclipse Hub Search] Contentor de Configurações não encontrado.")
 		return
 	end
 
 	-- Remove instâncias anteriores caso o script seja executado novamente
 	for _, name in ipairs({ "CustomSearchButton", "CustomSidebarSearch" }) do
-		local old = targetScroll:FindFirstChild(name)
+		local old = targetContainer:FindFirstChild(name)
 		if old then
 			old:Destroy()
 		end
 	end
 
-	-- Obtém o LayoutOrder de Configurações para posicionar o botão e a barra logo abaixo
-	local settingsOrder = 2
-	for _, child in ipairs(targetScroll:GetDescendants()) do
-		if (child:IsA("TextLabel") or child:IsA("TextButton")) and string.find(string.lower(child.Text), "config", 1, true) then
-			local cur: Instance? = child
-			while cur and cur ~= targetScroll do
-				if cur:IsA("GuiObject") and cur.LayoutOrder > 0 then
-					settingsOrder = cur.LayoutOrder
-					break
-				end
-				cur = cur.Parent
+	-- Localiza o filho direto de targetContainer que contém "Configurações"
+	local settingsRow: GuiObject? = nil
+	local directChildren: { GuiObject } = {}
+	for _, ch in ipairs(targetContainer:GetChildren()) do
+		if ch:IsA("GuiObject") and not ch:IsA("UIListLayout") and not ch:IsA("UIPadding") then
+			table.insert(directChildren, ch)
+			if settingsTextObj:IsDescendantOf(ch) then
+				settingsRow = ch
 			end
-			break
 		end
 	end
 
-	-- Botão "Pesquisar" diretamente na barra lateral (sem abrir aba à direita)
+	-- Ordena os filhos diretos pela posição vertical atual ou LayoutOrder
+	table.sort(directChildren, function(a, b)
+		if a.LayoutOrder ~= b.LayoutOrder then
+			return a.LayoutOrder < b.LayoutOrder
+		end
+		return a.AbsolutePosition.Y < b.AbsolutePosition.Y
+	end)
+
+	-- Reatribui LayoutOrder sequencial de 10 em 10 para evitar colisões com LayoutOrder = 0
+	local nextOrder = 10
+	local buttonOrder = 25
+	local boxOrder = 35
+
+	for _, obj in ipairs(directChildren) do
+		obj.LayoutOrder = nextOrder
+		if obj == settingsRow then
+			buttonOrder = nextOrder + 5
+			boxOrder = nextOrder + 6
+		end
+		nextOrder += 10
+	end
+
+	-- Botão "Pesquisar" logo abaixo de Configurações (não abre aba à direita)
 	local SearchButton = Instance.new("TextButton")
 	SearchButton.Name = "CustomSearchButton"
 	SearchButton.Size = UDim2.new(1, -12, 0, 32)
@@ -690,14 +717,14 @@ task.spawn(function()
 	SearchButton.Font = Enum.Font.GothamMedium
 	SearchButton.TextSize = 13
 	SearchButton.TextXAlignment = Enum.TextXAlignment.Left
-	SearchButton.LayoutOrder = settingsOrder + 1
-	SearchButton.Parent = targetScroll
+	SearchButton.LayoutOrder = buttonOrder
+	SearchButton.Parent = targetContainer
 
 	local btnCorner = Instance.new("UICorner")
 	btnCorner.CornerRadius = UDim.new(0, 6)
 	btnCorner.Parent = SearchButton
 
-	-- Caixa de texto de pesquisa logo abaixo de "Pesquisar" na barra lateral
+	-- Caixa de texto de pesquisa logo abaixo do botão "Pesquisar"
 	local SearchBox = Instance.new("TextBox")
 	SearchBox.Name = "CustomSidebarSearch"
 	SearchBox.Size = UDim2.new(1, -12, 0, 32)
@@ -711,9 +738,9 @@ task.spawn(function()
 	SearchBox.Font = Enum.Font.Gotham
 	SearchBox.TextSize = 13
 	SearchBox.TextXAlignment = Enum.TextXAlignment.Left
-	SearchBox.LayoutOrder = settingsOrder + 2
+	SearchBox.LayoutOrder = boxOrder
 	SearchBox.Visible = false
-	SearchBox.Parent = targetScroll
+	SearchBox.Parent = targetContainer
 
 	local boxPadding = Instance.new("UIPadding")
 	boxPadding.PaddingLeft = UDim.new(0, 10)
@@ -726,8 +753,8 @@ task.spawn(function()
 
 	-- Mapeia cada item da lista de jogos na sidebar
 	local gameEntries: { { name: string, guiObj: GuiObject } } = {}
-	for _, child in ipairs(targetScroll:GetChildren()) do
-		if child:IsA("GuiObject") and child ~= SearchButton and child ~= SearchBox then
+	for _, child in ipairs(targetContainer:GetChildren()) do
+		if child:IsA("GuiObject") and child ~= SearchButton and child ~= SearchBox and child ~= settingsRow then
 			local matchedGame: string? = nil
 			local isProtected = false
 
