@@ -20,7 +20,7 @@ local function _d(data)
         local r, f = '', (B64:find(x) - 1)
         for i = 6, 1, -1 do r = r .. (f % 2^i - f % 2^(i-1) > 0 and '1' or '0') end
         return r;
-    end):gsub('%d%d%d?%d?%d?%d?%d?%d?%d?', function(x)
+    end):gsub('%d%d%d?%d?%d?%d?%d?%d?', function(x)
         if (#x ~= 8) then return '' end
         local c = 0
         for i = 1, 8 do c = c + (x:sub(i, i) == '1' and 2^(8-i) or 0) end
@@ -161,7 +161,6 @@ local LoadedScripts: {[string]: thread} = {}
 local FetchedCache: {[string]: string} = {}
 
 local function executeScript(scriptName: string, url: string): (boolean, string?)
-    -- Verifica se a thread ainda está viva. Se estiver morta, limpa-a.
     local existing = LoadedScripts[scriptName]
     if existing and coroutine.status(existing) ~= "dead" then 
         return false, "Já rodando" 
@@ -190,139 +189,14 @@ local function executeScript(scriptName: string, url: string): (boolean, string?
 end
 
 -- ==========================================
--- 5. INTERFACE E LOGS
+-- 5. LOG (console apenas — aba removida)
 -- ==========================================
-local LogTab = Window:Tab({ Title = "Logs", Icon = "scroll-text" })
-local LogBox = LogTab:Paragraph({ Title = "Status", Desc = "Loader inicializado. Key e HWID Validados." })
-
-local logLines: {string} = {}
 local function log(msg: string)
-    local stamp = os.date("%H:%M:%S")
-    table.insert(logLines, 1, ("[%s] %s"):format(stamp, msg))
-    while #logLines > 60 do table.remove(logLines) end
-    LogBox:SetDesc(table.concat(logLines, "\n"))
+    print(("[Eclipse %s] %s"):format(os.date("%H:%M:%S"), msg))
 end
 
 -- ==========================================
--- 6. SISTEMA DE AUTO EXECUTE (NOVO VISUAL)
--- ==========================================
-local AutoExecFile = "EclipseHub_AutoExec.json"
-local autoExecData = { enabled = false, game = "None", script = "None", url = "None", placeId = 0 }
-
-if isfile and isfile(AutoExecFile) then
-    local ok, content = pcall(readfile, AutoExecFile)
-    if ok and content then
-        local parsedOk, parsedData = pcall(function() return HttpService:JSONDecode(content) end)
-        if parsedOk and type(parsedData) == "table" then
-            autoExecData = parsedData
-        end
-    end
-end
-
-local function saveAutoExec()
-    if writefile then
-        pcall(function()
-            writefile(AutoExecFile, HttpService:JSONEncode(autoExecData))
-        end)
-    end
-end
-
-local AutoExecOptions = { "None" }
-local autoExecMap = {}
-
-for _, gameName in ipairs(Games) do
-    local scriptsForGame = GameScripts[gameName]
-    if scriptsForGame and #scriptsForGame > 0 then
-        for _, scriptInfo in ipairs(scriptsForGame) do
-            local displayStr = scriptInfo.name .. " (" .. gameName .. ")"
-            table.insert(AutoExecOptions, displayStr)
-            autoExecMap[displayStr] = { game = gameName, script = scriptInfo.name, url = scriptInfo.url }
-        end
-    end
-end
-
-local currentDisplay = "None"
-if autoExecData.script ~= "None" then
-    for displayStr, data in pairs(autoExecMap) do
-        if data.game == autoExecData.game and data.script == autoExecData.script then
-            currentDisplay = displayStr
-            break
-        end
-    end
-end
-
-local SettingsTab = Window:Tab({ Title = "Settings", Icon = "settings" })
-local AutoExecSection = SettingsTab:Section({ Title = "Auto Execute" })
-
-AutoExecSection:Paragraph({ 
-    Title = "Injeção Automática", 
-    Desc = "Escolhe um script para ser injetado automaticamente quando entrares no jogo correspondente." 
-})
-
-AutoExecSection:Dropdown({
-    Title = "Selecionar Script",
-    Desc = "Seleciona 'None' para desativar.",
-    Values = AutoExecOptions,
-    Value = currentDisplay,
-    Callback = function(option)
-        if option == "None" then
-            autoExecData.enabled = false
-            autoExecData.game = "None"
-            autoExecData.script = "None"
-            autoExecData.url = "None"
-            autoExecData.placeId = 0
-        else
-            local data = autoExecMap[option]
-            if data then
-                autoExecData.enabled = true
-                autoExecData.game = data.game
-                autoExecData.script = data.script
-                autoExecData.url = data.url
-                autoExecData.placeId = game.PlaceId -- Guarda o ID do jogo atual
-            end
-        end
-        saveAutoExec()
-    end
-})
-
--- ==========================================
--- 7. ABAS DOS JOGOS (Movido para cima dos Favoritos)
--- ==========================================
-for _, gameName in ipairs(Games) do
-    local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
-    Tab:Paragraph({ Title = gameName .. " :: Scripts", Desc = "Selecione um script abaixo para injetar no jogo." })
-    
-    local scriptsForGame = GameScripts[gameName]
-    
-    if scriptsForGame and #scriptsForGame > 0 then
-        for _, scriptInfo in ipairs(scriptsForGame) do
-            local btn = Tab:Button({
-                Title = scriptInfo.name,
-                Desc = "○ parado (Clique para executar)",
-                Callback = function()
-                    task.spawn(function()
-                        local ok, err = executeScript(scriptInfo.name, scriptInfo.url)
-                        log(ok and ("OK: " .. scriptInfo.name) or ("ERRO: " .. tostring(err)))
-                        if btn then
-                            btn:SetDesc(ok and "● rodando" or "○ erro de execução")
-                        end
-                    end)
-                end,
-            })
-        end
-    else
-        Tab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
-    end
-end
-
--- ==========================================
--- 7.1 BARRA SEPARADORA NA SIDEBAR
--- ==========================================
-local SeparatorTab = Window:Tab({ Title = "──────────────────", Icon = "minus" })
-SeparatorTab:Paragraph({ Title = "Eclipse Hub", Desc = "Os teus favoritos estão na aba abaixo." })
-
--- ==========================================
--- 8. SISTEMA DE FAVORITOS (Agora fica no fundo da Sidebar)
+-- 6. SISTEMA DE FAVORITOS (1ª ABA)
 -- ==========================================
 local FavsFile = "EclipseHub_Favs.json"
 local favoritesData = {}
@@ -376,15 +250,15 @@ local function refreshFavoritesUI()
     favSection = FavTab:Section({ Title = "Meus Favoritos" })
 
     local count = 0
-    for _, data in pairs(favoritesData) do
+    for _, fdata in pairs(favoritesData) do
         count = count + 1
         favSection:Button({
-            Title = data.name .. " (" .. data.game .. ")",
+            Title = fdata.name .. " (" .. fdata.game .. ")",
             Desc = "Clique para executar.",
             Callback = function()
                 task.spawn(function()
-                    local ok, err = executeScript(data.name, data.url)
-                    log(ok and ("FAV OK: " .. data.name) or ("FAV ERRO: " .. tostring(err)))
+                    local ok, err = executeScript(fdata.name, fdata.url)
+                    log(ok and ("FAV OK: " .. fdata.name) or ("FAV ERRO: " .. tostring(err)))
                 end)
             end,
         })
@@ -420,10 +294,126 @@ FavTab:Dropdown({
 
 refreshFavoritesUI()
 
-LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
+-- ==========================================
+-- 7. CONFIGURAÇÕES + AUTO EXECUTE (2ª ABA)
+-- ==========================================
+local AutoExecFile = "EclipseHub_AutoExec.json"
+local autoExecData = { enabled = false, game = "None", script = "None", url = "None", placeId = 0 }
+
+if isfile and isfile(AutoExecFile) then
+    local ok, content = pcall(readfile, AutoExecFile)
+    if ok and content then
+        local parsedOk, parsedData = pcall(function() return HttpService:JSONDecode(content) end)
+        if parsedOk and type(parsedData) == "table" then
+            autoExecData = parsedData
+        end
+    end
+end
+
+local function saveAutoExec()
+    if writefile then
+        pcall(function()
+            writefile(AutoExecFile, HttpService:JSONEncode(autoExecData))
+        end)
+    end
+end
+
+local AutoExecOptions = { "None" }
+local autoExecMap = {}
+
+for _, gameName in ipairs(Games) do
+    local scriptsForGame = GameScripts[gameName]
+    if scriptsForGame and #scriptsForGame > 0 then
+        for _, scriptInfo in ipairs(scriptsForGame) do
+            local displayStr = scriptInfo.name .. " (" .. gameName .. ")"
+            table.insert(AutoExecOptions, displayStr)
+            autoExecMap[displayStr] = { game = gameName, script = scriptInfo.name, url = scriptInfo.url }
+        end
+    end
+end
+
+local currentDisplay = "None"
+if autoExecData.script ~= "None" then
+    for displayStr, adata in pairs(autoExecMap) do
+        if adata.game == autoExecData.game and adata.script == autoExecData.script then
+            currentDisplay = displayStr
+            break
+        end
+    end
+end
+
+local SettingsTab = Window:Tab({ Title = "Configurações", Icon = "settings" })
+local AutoExecSection = SettingsTab:Section({ Title = "Auto Execute" })
+
+AutoExecSection:Paragraph({ 
+    Title = "Injeção Automática", 
+    Desc = "Escolhe um script para ser injetado automaticamente quando entrares no jogo correspondente." 
+})
+
+AutoExecSection:Dropdown({
+    Title = "Selecionar Script",
+    Desc = "Seleciona 'None' para desativar.",
+    Values = AutoExecOptions,
+    Value = currentDisplay,
+    Callback = function(option)
+        if option == "None" then
+            autoExecData.enabled = false
+            autoExecData.game = "None"
+            autoExecData.script = "None"
+            autoExecData.url = "None"
+            autoExecData.placeId = 0
+        else
+            local adata = autoExecMap[option]
+            if adata then
+                autoExecData.enabled = true
+                autoExecData.game = adata.game
+                autoExecData.script = adata.script
+                autoExecData.url = adata.url
+                autoExecData.placeId = game.PlaceId
+            end
+        end
+        saveAutoExec()
+    end
+})
 
 -- ==========================================
--- 9. SISTEMA DE KEYBIND (NOVO VISUAL)
+-- 8. ABAS DOS JOGOS
+-- ==========================================
+for _, gameName in ipairs(Games) do
+    local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
+    Tab:Paragraph({ Title = gameName .. " :: Scripts", Desc = "Selecione um script abaixo para injetar no jogo." })
+    
+    local scriptsForGame = GameScripts[gameName]
+    
+    if scriptsForGame and #scriptsForGame > 0 then
+        for _, scriptInfo in ipairs(scriptsForGame) do
+            local btn = Tab:Button({
+                Title = scriptInfo.name,
+                Desc = "○ parado (Clique para executar)",
+                Callback = function()
+                    task.spawn(function()
+                        local ok, err = executeScript(scriptInfo.name, scriptInfo.url)
+                        log(ok and ("OK: " .. scriptInfo.name) or ("ERRO: " .. tostring(err)))
+                        if btn then
+                            btn:SetDesc(ok and "● rodando" or "○ erro de execução")
+                        end
+                    end)
+                end,
+            })
+        end
+    else
+        Tab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
+    end
+end
+
+-- Rodapé de créditos dentro de Configurações
+SettingsTab:Paragraph({ 
+    Title = "Sobre", 
+    Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" 
+})
+
+-- ==========================================
+-- 9. SISTEMA DE KEYBIND (dentro de Configurações)
 -- ==========================================
 local KeybindFile = "EclipseHub_Keybind.json"
 local currentToggleKey: Enum.KeyCode = Enum.KeyCode.Insert
@@ -512,8 +502,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
     if input.KeyCode == Enum.KeyCode.Unknown then return end
 
     if captureActive then
-        -- Se estiver a tentar capturar a tecla, ignorar cliques na UI
-        if processed then return end 
+        if processed then return end
         captureActive = false
         currentToggleKey = input.KeyCode
         saveKeybind()
@@ -522,7 +511,6 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
         return
     end
 
-    -- O toggle agora funciona mesmo que o utilizador esteja a escrever (a menos que seja a própria UI)
     if input.KeyCode == currentToggleKey then
         toggleLoader()
     end
@@ -530,7 +518,6 @@ end)
 
 setLoaderVisible(true)
 
--- Esconder botão de fechar padrão do WindUI
 task.spawn(function()
     task.wait(0.2)
     local gui = getLoaderGui()
