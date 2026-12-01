@@ -392,10 +392,24 @@ pcall(function()
 end)
 
 -- ==========================================
--- 8. ABAS DOS JOGOS (BOTÃO TOGGLE REAL)
+-- 8. ABAS DOS JOGOS (ESCONDER / MOSTRAR ABAIXO DE JOGOS)
 -- ==========================================
+local gamesExpanded = false -- false = abas abaixo de Jogos escondidas; true = visíveis
+
 local GamesFolderTab = Window:Tab({ Title = "Jogos", Icon = "folder" })
-GamesFolderTab:Paragraph({ Title = "Pasta de Jogos", Desc = "Clique em 'Jogos' na sidebar para esconder ou mostrar tudo o que está abaixo." })
+GamesFolderTab:Paragraph({
+    Title = "Pasta de Jogos",
+    Desc = "Usa o botão abaixo para esconder ou mostrar todas as abas de jogos (Blade Ball, etc.) que ficam abaixo de Jogos."
+})
+
+local toggleGamesVisibility: () -> () = function() end
+local jogosToggleBtn = GamesFolderTab:Button({
+    Title = "Esconder / Mostrar Jogos Abaixo",
+    Desc = "Estado atual: Escondido",
+    Callback = function()
+        toggleGamesVisibility()
+    end,
+})
 
 local gameTabNames = {}
 for _, gameName in ipairs(Games) do
@@ -429,7 +443,7 @@ end
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
 
 -- ==========================================
--- LÓGICA DA PASTA (ESCONDER/MOSTRAR TUDO ABAIXO DE "JOGOS")
+-- CONTROLE DIRETO DAS LINHAS DE JOGOS ABAIXO DE "JOGOS"
 -- ==========================================
 task.spawn(function()
     task.wait(1.5)
@@ -437,124 +451,73 @@ task.spawn(function()
     local gui = getLoaderGui()
     if not gui then return end
 
-    local gamesExpanded = false -- false = tudo abaixo de Jogos escondido ao iniciar
-
-    local jogosLabel: TextLabel? = nil
-    for _, desc in ipairs(gui:GetDescendants()) do
-        if desc:IsA("TextLabel") and (desc.Text == "Jogos" or desc.Text:match("^Jogos%s*[▸▾]?$")) then
-            jogosLabel = desc
-            break
-        end
+    local gameNameSet: {[string]: boolean} = {}
+    for _, gName in ipairs(Games) do
+        gameNameSet[gName] = true
     end
-    if not jogosLabel then return end
 
-    local jogosRow: GuiObject? = nil
-    local sidebarContainer: Instance? = nil
+    local targetGameRows: {GuiObject} = {}
 
-    local curr: Instance? = jogosLabel
-    while curr and curr ~= gui do
-        if curr:IsA("GuiObject") and curr.Parent then
-            local p = curr.Parent
-            local layoutCount = 0
-            local rowCount = 0
-            for _, ch in ipairs(p:GetChildren()) do
-                if ch:IsA("UIListLayout") then
-                    layoutCount += 1
-                elseif ch:IsA("GuiObject") then
-                    rowCount += 1
+    local function findGameRow(label: TextLabel): GuiObject?
+        local curr: Instance? = label.Parent
+        while curr and curr ~= gui do
+            if curr:IsA("GuiObject") and curr.Parent then
+                local parent = curr.Parent
+                if parent:IsA("ScrollingFrame") or parent.Name:lower():find("tab") or parent.Name:lower():find("list") or parent.Name:lower():find("side") then
+                    return curr
                 end
             end
-            if layoutCount > 0 and rowCount >= 3 then
-                jogosRow = curr
-                sidebarContainer = p
-                break
-            end
+            curr = curr.Parent
         end
-        curr = curr.Parent
+        if label.Parent and label.Parent:IsA("GuiObject") then
+            return label.Parent
+        end
+        return nil
     end
 
-    if not jogosRow or not sidebarContainer then return end
-
-    local belowItems: {GuiObject} = {}
-    local foundJogos = false
-
-    local orderedChildren: {GuiObject} = {}
-    for _, ch in ipairs(sidebarContainer:GetChildren()) do
-        if ch:IsA("GuiObject") then
-            table.insert(orderedChildren, ch)
-        end
-    end
-    table.sort(orderedChildren, function(a, b)
-        if a.LayoutOrder ~= b.LayoutOrder then
-            return a.LayoutOrder < b.LayoutOrder
-        end
-        return a.AbsolutePosition.Y < b.AbsolutePosition.Y
-    end)
-
-    for _, child in ipairs(orderedChildren) do
-        if child == jogosRow then
-            foundJogos = true
-        elseif foundJogos then
-            table.insert(belowItems, child)
-        end
-    end
-
-    local function applyVisibility()
-        for _, item in ipairs(belowItems) do
-            if item and item.Parent and item.Visible ~= gamesExpanded then
-                item.Visible = gamesExpanded
+    for _, desc in ipairs(gui:GetDescendants()) do
+        if desc:IsA("TextLabel") and gameNameSet[desc.Text] then
+            local row = findGameRow(desc)
+            if row and not table.find(targetGameRows, row) then
+                table.insert(targetGameRows, row)
             end
         end
     end
 
-    local lastToggle = 0
-    local function toggleFolder()
-        local now = os.clock()
-        if now - lastToggle < 0.14 then return end
-        lastToggle = now
+    local function syncGameRows()
+        for _, row in ipairs(targetGameRows) do
+            if row and row.Parent and row.Visible ~= gamesExpanded then
+                row.Visible = gamesExpanded
+            end
+        end
+        pcall(function()
+            jogosToggleBtn:SetDesc("Estado atual: " .. (gamesExpanded and "Visível" or "Escondido"))
+        end)
+    end
 
+    toggleGamesVisibility = function()
         gamesExpanded = not gamesExpanded
-        applyVisibility()
-
-        -- Se o utilizador clicou em "Jogos" e ficou escondido, volta automaticamente para "Favoritos"
+        syncGameRows()
         if not gamesExpanded then
-            task.delay(0.03, function()
+            task.defer(function()
                 pcall(function()
-                    if FavTab and FavTab.Select then
-                        FavTab:Select()
+                    if GamesFolderTab and GamesFolderTab.Select then
+                        GamesFolderTab:Select()
                     end
                 end)
             end)
         end
     end
 
-    local captureBtn = Instance.new("TextButton")
-    captureBtn.Name = "JogosFolderToggleBtn"
-    captureBtn.Text = ""
-    captureBtn.BackgroundTransparency = 1
-    captureBtn.AutoButtonColor = false
-    captureBtn.Active = true
-    captureBtn.Modal = false
-    captureBtn.ZIndex = (jogosRow.ZIndex or 1) + 50
-    captureBtn.Size = UDim2.new(1, 0, 1, 0)
-    captureBtn.Position = UDim2.new(0, 0, 0, 0)
-    captureBtn.Parent = jogosRow
+    syncGameRows()
 
-    local function syncCaptureSize()
-        if jogosRow.AbsoluteSize.X > 0 and jogosRow.AbsoluteSize.Y > 0 then
-            captureBtn.Size = UDim2.fromOffset(jogosRow.AbsoluteSize.X, jogosRow.AbsoluteSize.Y)
-        end
-    end
-    syncCaptureSize()
-    jogosRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncCaptureSize)
-
-    captureBtn.MouseButton1Click:Connect(toggleFolder)
-    captureBtn.Activated:Connect(toggleFolder)
-
-    -- Mantém as linhas abaixo de "Jogos" sincronizadas com o estado atual mesmo que o WindUI tente reexibi-las
     RunService.RenderStepped:Connect(function()
         if not gui or not gui.Parent then return end
-        applyVisibility()
+        for _, row in ipairs(targetGameRows) do
+            if row and row.Parent and row.Visible ~= gamesExpanded then
+                row.Visible = gamesExpanded
+            end
+        end
     end)
 end)
 
