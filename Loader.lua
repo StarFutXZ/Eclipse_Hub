@@ -1,5 +1,5 @@
 --!strict
--- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Collapsible Games Folder ]]
+-- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Collapsible Games Folder (Fixed) ]]
 
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
@@ -427,48 +427,69 @@ end
 
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
 
--- Lógica da Pasta de Jogos (Esconder/Mostrar Abas)
+-- ==========================================
+-- LÓGICA DA PASTA (ESCONDER/MOSTRAR)
+-- ==========================================
 task.spawn(function()
-    task.wait(1.5) -- Aguarda o WindUI construir a UI
+    task.wait(1.5) -- Aguarda o WindUI construir a interface
+    
     local gui = getLoaderGui()
     if not gui then return end
     
     local gamesExpanded = false
-    
-    local function updateTabsVisibility(visible)
+    local gameRows = {}
+    local jogosRow = nil
+
+    -- Função robusta para encontrar a "Linha" (Frame) do botão na sidebar
+    local function getTabRow(text)
         for _, v in ipairs(gui:GetDescendants()) do
-            if v:IsA("TextButton") then
-                local label = v:FindFirstChildWhichIsA("TextLabel")
-                local text = label and label.Text or v.Text
-                if table.find(gameTabNames, text) then
-                    v.Visible = visible
+            if v:IsA("TextLabel") and v.Text == text then
+                local parent = v.Parent
+                -- Sobe na hierarquia até achar a moldura da linha que segura o botão
+                while parent and parent ~= gui do
+                    if parent:IsA("Frame") and parent.Parent and (parent.Parent:IsA("ScrollingFrame") or parent.Parent.Name == "TabList" or parent.Parent.Name == "SideBar" or parent.Parent.Name == "Tabs") then
+                        return parent
+                    end
+                    parent = parent.Parent
+                end
+                -- Fallback se a hierarquia for diferente
+                return v.Parent
+            end
+        end
+        return nil
+    end
+
+    jogosRow = getTabRow("Jogos")
+
+    -- Coleta todas as linhas dos jogos e esconde
+    for _, gameName in ipairs(Games) do
+        local row = getTabRow(gameName)
+        if row then
+            table.insert(gameRows, row)
+            row.Visible = false
+        end
+    end
+
+    if jogosRow then
+        -- Encontra o botão real dentro da linha do Jogos para aplicar o Clique
+        local clickTarget = jogosRow:FindFirstChildWhichIsA("TextButton") or jogosRow:FindFirstChildWhichIsA("ImageButton")
+        if not clickTarget then
+            for _, v in ipairs(jogosRow:GetDescendants()) do
+                if v:IsA("TextButton") or v:IsA("ImageButton") then
+                    clickTarget = v
+                    break
                 end
             end
         end
-    end
-    
-    -- Esconde os jogos inicialmente
-    updateTabsVisibility(gamesExpanded)
-    
-    -- Encontra o botão "Jogos" na sidebar
-    local folderBtn = nil
-    for _, v in ipairs(gui:GetDescendants()) do
-        if v:IsA("TextButton") then
-            local label = v:FindFirstChildWhichIsA("TextLabel")
-            local text = label and label.Text or v.Text
-            if text == "Jogos" then
-                folderBtn = v
-                break
-            end
+
+        if clickTarget then
+            clickTarget.MouseButton1Click:Connect(function()
+                gamesExpanded = not gamesExpanded
+                for _, row in ipairs(gameRows) do
+                    row.Visible = gamesExpanded
+                end
+            end)
         end
-    end
-    
-    -- Adiciona o evento de clique
-    if folderBtn then
-        folderBtn.MouseButton1Click:Connect(function()
-            gamesExpanded = not gamesExpanded
-            updateTabsVisibility(gamesExpanded)
-        end)
     end
 end)
 
