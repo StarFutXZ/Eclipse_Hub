@@ -384,20 +384,56 @@ FavTab:Dropdown({
 refreshFavoritesUI()
 
 -- ==========================================
--- 8. ABA ÚNICA DE SCRIPTS (COM SUB-TABS)
+-- 8. ABA DE SCRIPTS (SISTEMA DE PASTA NA SIDEBAR)
 -- ==========================================
-local ScriptsTab = Window:Tab({ Title = "Scripts", Icon = "gamepad-2" })
+-- 1. Criar a aba "Scripts" (que vai servir de pasta)
+local ScriptsTab = Window:Tab({ Title = "Scripts", Icon = "folder" })
 
--- Isto cria os botões dos jogos no topo da página!
+-- Conteúdo da aba Scripts (para não ficar "Empty")
+local FolderSection = ScriptsTab:Section({ Title = "Seleção Rápida" })
+FolderSection:Paragraph({ 
+    Title = "Menu Lateral", 
+    Desc = "Clica na pasta 'Scripts' no menu lateral para abrir ou fechar a lista de jogos." 
+})
+
+-- Dropdown de segurança dentro da aba Scripts
+local GameJumpDropdown = FolderSection:Dropdown({
+    Title = "Ir para Jogo",
+    Desc = "Escolhe um jogo para abrir a aba dele.",
+    Values = Games,
+    Value = "None",
+    Callback = function(option)
+        for _, tab in ipairs(Window.Tabs or {}) do
+            if tab.Title == option and tab.TabButton then
+                tab.TabButton:Fire("MouseButton1Click") -- Simula o clique na aba
+                break
+            end
+        end
+    end
+})
+
+-- 2. Criar as abas dos jogos (ocultas inicialmente)
+local gameTabs = {}
+local folderExpanded = false
+
 for _, gameName in ipairs(Games) do
-    local GameSubTab = ScriptsTab:SubTab({ Title = gameName })
-    GameSubTab:Paragraph({ Title = gameName .. " :: Scripts", Desc = "Selecione um script abaixo para injetar no jogo." })
+    local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
+    
+    -- Guardar referência da aba para podermos esconder/mostrar
+    table.insert(gameTabs, Tab)
+    
+    -- Esconder o botão da aba no menu lateral por padrão
+    if Tab.TabButton then
+        Tab.TabButton.Visible = false
+    end
+    
+    Tab:Paragraph({ Title = gameName .. " :: Scripts", Desc = "Selecione um script abaixo para injetar no jogo." })
     
     local scriptsForGame = GameScripts[gameName]
     
     if scriptsForGame and #scriptsForGame > 0 then
         for _, scriptInfo in ipairs(scriptsForGame) do
-            local btn = GameSubTab:Button({
+            local btn = Tab:Button({
                 Title = scriptInfo.name,
                 Desc = "○ parado (Clique para executar)",
                 Callback = function()
@@ -412,14 +448,34 @@ for _, gameName in ipairs(Games) do
             })
         end
     else
-        GameSubTab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
+        Tab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
     end
+end
+
+-- 3. Lógica para abrir e fechar a pasta "Scripts"
+if ScriptsTab.TabButton then
+    -- Conecta o clique da aba Scripts para expandir/recolher
+    ScriptsTab.TabButton.MouseButton1Click:Connect(function()
+        folderExpanded = not folderExpanded
+        
+        -- Muda o ícone da pasta (opcional, se o WindUI suportar atualizar)
+        pcall(function()
+            ScriptsTab:SetIcon(folderExpanded and "folder-open" or "folder")
+        end)
+
+        -- Mostra ou esconde as abas dos jogos
+        for _, tab in ipairs(gameTabs) do
+            if tab.TabButton then
+                tab.TabButton.Visible = folderExpanded
+            end
+        end
+    end)
 end
 
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
 
 -- ==========================================
--- 9. SISTEMA DE KEYBIND (NOVO VISUAL)
+-- 9. SISTEMA DE KEYBIND
 -- ==========================================
 local KeybindFile = "EclipseHub_Keybind.json"
 local currentToggleKey: Enum.KeyCode = Enum.KeyCode.Insert
