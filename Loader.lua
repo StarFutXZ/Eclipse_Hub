@@ -384,25 +384,20 @@ FavTab:Dropdown({
 refreshFavoritesUI()
 
 -- ==========================================
--- 8. ABA ÚNICA DE SCRIPTS (ORGANIZADA)
+-- 8. ABA ÚNICA DE SCRIPTS (COM SUB-TABS)
 -- ==========================================
 local ScriptsTab = Window:Tab({ Title = "Scripts", Icon = "gamepad-2" })
-local GamesDropdownSection = ScriptsTab:Section({ Title = "Seleção de Jogo" })
 
-local currentScriptsSection = nil
-
--- Função que desenha os scripts do jogo escolhido
-local function loadScriptsForGame(gameName)
-    if currentScriptsSection then
-        pcall(function() currentScriptsSection:Destroy() end)
-    end
+-- Isto cria os botões dos jogos no topo da página!
+for _, gameName in ipairs(Games) do
+    local GameSubTab = ScriptsTab:SubTab({ Title = gameName })
+    GameSubTab:Paragraph({ Title = gameName .. " :: Scripts", Desc = "Selecione um script abaixo para injetar no jogo." })
     
-    currentScriptsSection = ScriptsTab:Section({ Title = gameName .. " :: Scripts" })
     local scriptsForGame = GameScripts[gameName]
     
     if scriptsForGame and #scriptsForGame > 0 then
         for _, scriptInfo in ipairs(scriptsForGame) do
-            local btn = currentScriptsSection:Button({
+            local btn = GameSubTab:Button({
                 Title = scriptInfo.name,
                 Desc = "○ parado (Clique para executar)",
                 Callback = function()
@@ -417,24 +412,8 @@ local function loadScriptsForGame(gameName)
             })
         end
     else
-        currentScriptsSection:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
+        GameSubTab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
     end
-end
-
--- Dropdown para escolher o jogo
-GamesDropdownSection:Dropdown({
-    Title = "Escolher Jogo",
-    Desc = "Seleciona o jogo para ver os scripts disponíveis.",
-    Values = Games,
-    Value = Games[1] or "None",
-    Callback = function(option)
-        loadScriptsForGame(option)
-    end
-})
-
--- Carrega o primeiro jogo por padrão ao abrir
-if #Games > 0 then
-    loadScriptsForGame(Games[1])
 end
 
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
