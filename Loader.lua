@@ -1,5 +1,5 @@
 --!strict
--- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Sidebar Filter ]]
+-- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Sidebar Search ]]
 
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
@@ -136,7 +136,6 @@ table.sort(Games, function(a, b)
     return a:lower() < b:lower()
 end)
 
--- Removemos o SearchBar = true porque estava bugado nesta versão
 local Window = WindUI:CreateWindow({
     Title = "Eclipse Hub",
     Icon = "moon",
@@ -147,6 +146,7 @@ local Window = WindUI:CreateWindow({
     Theme = "Dark",
     SideBarWidth = 200,
     HasOutline = true,
+    SearchBar = true, -- ⬅️ ISSO CRIA A BARRA DE PESQUISA DIRETAMENTE NA LATERAL
     User = {
         Enabled = true,
         Name = player.DisplayName,
@@ -197,7 +197,7 @@ local function log(msg: string)
 end
 
 -- ==========================================
--- 6. SISTEMA DE FAVORITOS
+-- 6. SISTEMA DE FAVORITOS (1ª ABA)
 -- ==========================================
 local FavsFile = "EclipseHub_Favs.json"
 local favoritesData = {}
@@ -296,7 +296,7 @@ FavTab:Dropdown({
 refreshFavoritesUI()
 
 -- ==========================================
--- 7. CONFIGURAÇÕES + AUTO EXECUTE
+-- 7. CONFIGURAÇÕES + AUTO EXECUTE (2ª ABA)
 -- ==========================================
 local AutoExecFile = "EclipseHub_AutoExec.json"
 local autoExecData = { enabled = false, game = "None", script = "None", url = "None", placeId = 0 }
@@ -378,7 +378,7 @@ AutoExecSection:Dropdown({
 })
 
 -- ==========================================
--- 8. SISTEMA DE KEYBIND
+-- 8. SISTEMA DE KEYBIND (dentro de Configurações)
 -- ==========================================
 local KeybindFile = "EclipseHub_Keybind.json"
 local currentToggleKey: Enum.KeyCode = Enum.KeyCode.Insert
@@ -501,37 +501,10 @@ end)
 Window:Divider()
 
 -- ==========================================
--- 9. SISTEMA DE PESQUISA E FILTRAGEM NA SIDEBAR
--- ==========================================
--- Criamos a aba "Pesquisar" ANTES das abas dos jogos para aparecer no topo da lista
-local SearchTab = Window:Tab({ Title = "Pesquisar", Icon = "search" })
-
-SearchTab:Input({
-    Title = "Filtrar Jogos",
-    Desc = "Escreve o nome do jogo e ele vai filtrar a lista na lateral.",
-    Placeholder = "Ex: Blade...",
-    Callback = function(text)
-        local q = string.lower(text or "")
-        -- Vai buscar as abas dos jogos que guardamos na memória
-        for gameName, tab in pairs(GameTabs or {}) do
-            -- Se o nome do jogo tiver o que escreveste, ou a barra estiver vazia
-            if q == "" or string.find(string.lower(gameName), q, 1, true) then
-                if tab.Show then tab:Show() end
-            else
-                if tab.Hide then tab:Hide() end
-            end
-        end
-    end
-})
-
-local GameTabs = {} -- Tabela para guardar as abas
-
--- ==========================================
--- 10. ABAS DOS JOGOS
+-- 9. ABAS DOS JOGOS
 -- ==========================================
 for _, gameName in ipairs(Games) do
     local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
-    GameTabs[gameName] = Tab -- Guarda a aba aqui para a pesquisa conseguir esconder
     
     Tab:Paragraph({ Title = gameName .. " :: Scripts", Desc = "Selecione um script abaixo para injetar no jogo." })
     
@@ -559,7 +532,7 @@ for _, gameName in ipairs(Games) do
 end
 
 -- ==========================================
--- 11. EXECUÇÃO DO AUTO EXECUTE AO ABRIR
+-- 10. EXECUÇÃO DO AUTO EXECUTE AO ABRIR
 -- ==========================================
 if getgenv().AutoExecute ~= nil then
     autoExecData.enabled = getgenv().AutoExecute
