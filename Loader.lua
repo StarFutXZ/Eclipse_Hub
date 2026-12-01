@@ -1,5 +1,5 @@
 --!strict
--- [[ Eclipse Hub — Complete Loader (Hardened + Polished) ]]
+-- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind ]]
 
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
@@ -10,105 +10,115 @@ local function notify(title, text)
 end
 
 -- ==========================================
--- 1. TOKEN (Split + XOR)
+-- OFUSCAÇÃO DO TOKEN (BASE64)
 -- ==========================================
-local function _xor(s: string, k: string): string
-    local out = {}
-    for i = 1, #s do
-        out[i] = string.char(bit32.bxor(string.byte(s, i), string.byte(k, ((i - 1) % #k) + 1)))
+local B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+local function _d(data)
+    data = string.gsub(data, '[^' .. B64 .. '=]', '')
+    return (data:gsub('.', function(x)
+        if (x == '=') then return '' end
+        local r, f = '', (B64:find(x) - 1)
+        for i = 6, 1, -1 do r = r .. (f % 2^i - f % 2^(i-1) > 0 and '1' or '0') end
+        return r;
+    end):gsub('%d%d%d?%d?%d?%d?%d?%d?', function(x)
+        if (#x ~= 8) then return '' end
+        local c = 0
+        for i = 1, 8 do c = c + (x:sub(i, i) == '1' and 2^(8-i) or 0) end
+        return string.char(c)
+    end))
+end
+
+local LOADER_TOKEN = _d("RWNsaXBzZUxvYWRlcjIwMjQ=")
+
+-- ==========================================
+-- SISTEMA DE HWID DO DISPOSITIVO
+-- ==========================================
+local function getDeviceHWID()
+    local hwid = nil
+    if gethwid then
+        local ok, result = pcall(gethwid)
+        if ok and type(result) == "string" and #result > 0 then hwid = result end
     end
-    return table.concat(out)
-end
-
-local _tk = { "Rw", "Nx", "aX", "Bz", "ZU", "xv", "YW", "Rl", "cj", "Iw", "Mj", "A0" }
-local LOADER_TOKEN = _xor(table.concat(_tk), "\x13\x37\x42\x99")
-
--- ==========================================
--- 2. HWID (Strict)
--- ==========================================
-local function getDeviceHWID(): string?
-    local candidates = {
-        function() return gethwid and gethwid() end,
-        function() return syn and syn.get_hwid and syn.get_hwid() end,
-        function() return krnl_gethwid and krnl_gethwid() end,
-        function() return identifyexecutor and game:GetService("RbxAnalyticsService"):GetClientId() end,
-    }
-    for _, fn in ipairs(candidates) do
-        local ok, res = pcall(fn)
-        if ok and type(res) == "string" and #res >= 8 then
-            return res
-        end
+    if not hwid and syn and syn.get_hwid then
+        local ok, result = pcall(syn.get_hwid)
+        if ok and type(result) == "string" and #result > 0 then hwid = result end
     end
-    return nil
+    if not hwid and krnl_gethwid then
+        local ok, result = pcall(krnl_gethwid)
+        if ok and type(result) == "string" and #result > 0 then hwid = result end
+    end
+    if not hwid then
+        hwid = "USER_" .. tostring(player.UserId)
+    end
+    return hwid
 end
 
-local hwid = getDeviceHWID()
-if not hwid then
-    notify("Eclipse ERRO", "Nao foi possivel obter HWID. Executor nao suportado.")
-    return
-end
-
+-- ==========================================
+-- 1. SISTEMA DE SEGURANÇA (KEY + HWID)
+-- ==========================================
 local userKey = getgenv().Key or _G.Key
-if type(userKey) ~= "string" or #userKey < 8 then
-    notify("Eclipse ERRO", "Key invalida ou ausente (getgenv().Key).")
+
+if not userKey or userKey == "" then
+    notify("Eclipse", "ERRO: Nenhuma Key! (getgenv().Key)")
     return
 end
-userKey = string.gsub(userKey, "[%s\"']", "")
 
+userKey = string.gsub(userKey, "[%s\"']", "")
 notify("Eclipse", "A validar Key e Dispositivo...")
 
--- ==========================================
--- 3. HTTP GET (Unified)
--- ==========================================
-local function httpGet(url: string): string?
-    local ok, res = pcall(function()
-        if request then
-            local r = request({ Url = url, Method = "GET" })
-            return r and r.Body
-        end
-        return game:HttpGet(url, true)
-    end)
-    if ok and type(res) == "string" then return res end
+local hwid = getDeviceHWID()
+local API_URL = "https://eclipse-proxy.andrepequeno31.workers.dev/api/validate?key=" .. HttpService:UrlEncode(userKey) .. "&hwid=" .. HttpService:UrlEncode(hwid) .. "&_t=" .. tostring(os.time())
+
+local function getData(url)
+    if request then 
+        local ok, res = pcall(request, {Url = url, Method = "GET"})
+        if ok and res and res.Body then return res.Body end
+    end
+    local ok, res = pcall(function() return game:HttpGet(url, true) end)
+    if ok and res then return res end
     return nil
 end
 
-local BASE = "https://eclipse-proxy.andrepequeno31.workers.dev/api"
-local validateUrl = ("%s/validate?key=%s&hwid=%s&_t=%s"):format(
-    BASE, HttpService:UrlEncode(userKey), HttpService:UrlEncode(hwid), tostring(tick())
-)
-
-local raw = httpGet(validateUrl)
-if not raw then
-    notify("Eclipse ERRO", "Servidor offline.")
+local res = getData(API_URL)
+if not res then
+    notify("Eclipse ERRO", "Erro ao ligar ao servidor.")
     return
 end
 
-local ok, data = pcall(function() return HttpService:JSONDecode(raw) end)
-if not ok or type(data) ~= "table" or data.valid ~= true then
-    notify("Eclipse ERRO", (data and data.error) or "Key/HWID rejeitados.")
+local success, data = pcall(function() return HttpService:JSONDecode(res) end)
+
+if not success or not data or not data.valid then
+    local erro = (data and data.error) or "Key Inválida ou bloqueada."
+    notify("Eclipse ERRO", erro)
     return
 end
 
-notify("Eclipse", "Autorizado. Carregando...")
+notify("Eclipse", "Acesso Autorizado! A carregar...")
 
 -- ==========================================
--- 4. MANIFEST
+-- 2. CARREGAR SCRIPTS VIA CLOUDFLARE
 -- ==========================================
-local manifestUrl = ("%s/manifest?token=%s"):format(BASE, HttpService:UrlEncode(LOADER_TOKEN))
-local mRaw = httpGet(manifestUrl)
-if not mRaw then
-    notify("Eclipse ERRO", "Manifest inacessivel.")
+local SCRIPT_LIST_URL = "https://eclipse-proxy.andrepequeno31.workers.dev/api/manifest?token=" .. LOADER_TOKEN
+local rawJson = getData(SCRIPT_LIST_URL)
+
+if not rawJson then
+    notify("Eclipse ERRO", "Falha ao carregar a lista de scripts.")
     return
 end
 
-local mOk, GameScripts = pcall(function() return HttpService:JSONDecode(mRaw) end)
-if not mOk or type(GameScripts) ~= "table" then
-    notify("Eclipse ERRO", "Manifest corrompido.")
+if string.find(rawJson, "ACESSO NEGADO") then
+    notify("Eclipse ERRO", "Token inválido. Verifica o Cloudflare.")
+    return
+end
+
+local parseSuccess, GameScripts = pcall(function() return HttpService:JSONDecode(rawJson) end)
+if not parseSuccess or type(GameScripts) ~= "table" then
+    notify("Eclipse ERRO", "Erro no formato da lista de scripts.")
     return
 end
 
 -- ==========================================
--- 5. WINDUI LOADER
+-- 3. WINDUI LOADER
 -- ==========================================
 local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 if not WindUI then return warn("[Eclipse Hub] WindUI falhou.") end
@@ -145,36 +155,42 @@ local Window = WindUI:CreateWindow({
 })
 
 -- ==========================================
--- 6. EXECUTOR
+-- 4. SISTEMA DE EXECUÇÃO DE SCRIPTS
 -- ==========================================
 local LoadedScripts: {[string]: thread} = {}
 local FetchedCache: {[string]: string} = {}
 
-local function executeScript(name: string, url: string): (boolean, string?)
-    if LoadedScripts[name] then return false, "Ja rodando" end
-    url = string.gsub(url, "%s+$", "")
-
-    if not FetchedCache[name] then
-        local src = httpGet(url)
-        if type(src) ~= "string" or #src < 8 then
-            return false, "Download falhou"
-        end
-        FetchedCache[name] = src
+local function executeScript(scriptName: string, url: string): (boolean, string?)
+    -- Verifica se a thread ainda está viva. Se estiver morta, limpa-a.
+    local existing = LoadedScripts[scriptName]
+    if existing and coroutine.status(existing) ~= "dead" then 
+        return false, "Já rodando" 
     end
+    LoadedScripts[scriptName] = nil
 
-    local chunk, cerr = loadstring(FetchedCache[name], "=" .. name)
-    if not chunk then return false, "Compile: " .. tostring(cerr) end
-
+    local cleanUrl = string.gsub(url, "%s+$", "")
+    
+    if not FetchedCache[scriptName] then
+        local ok, result = pcall(function() return game:HttpGet(cleanUrl, true) end)
+        if not ok or type(result) ~= "string" or #result < 8 then
+            return false, "Falha no download"
+        end
+        FetchedCache[scriptName] = result
+    end
+    
+    local chunk, compileErr = loadstring(FetchedCache[scriptName], "=" .. scriptName)
+    if not chunk then return false, "Compile: " .. tostring(compileErr) end
+    
     local co = coroutine.create(chunk)
-    local rok, rerr = coroutine.resume(co)
-    if not rok then return false, "Runtime: " .. tostring(rerr) end
-
-    LoadedScripts[name] = co
+    local ok, runErr = coroutine.resume(co)
+    if not ok then return false, "Runtime: " .. tostring(runErr) end
+    
+    LoadedScripts[scriptName] = co
     return true, nil
 end
 
 -- ==========================================
--- 7. LOGS TAB
+-- 5. INTERFACE E LOGS
 -- ==========================================
 local LogTab = Window:Tab({ Title = "Logs", Icon = "scroll-text" })
 local LogBox = LogTab:Paragraph({ Title = "Status", Desc = "Loader inicializado. Key e HWID Validados." })
@@ -188,10 +204,10 @@ local function log(msg: string)
 end
 
 -- ==========================================
--- 8. AUTO EXECUTE CONFIG
+-- 6. SISTEMA DE AUTO EXECUTE (NOVO VISUAL)
 -- ==========================================
 local AutoExecFile = "EclipseHub_AutoExec.json"
-local autoExecData = { enabled = false, game = "None", script = "None", url = "None" }
+local autoExecData = { enabled = false, game = "None", script = "None", url = "None", placeId = 0 }
 
 if isfile and isfile(AutoExecFile) then
     local ok, content = pcall(readfile, AutoExecFile)
@@ -218,9 +234,10 @@ for _, gameName in ipairs(Games) do
     local scriptsForGame = GameScripts[gameName]
     if scriptsForGame and #scriptsForGame > 0 then
         for _, scriptInfo in ipairs(scriptsForGame) do
-            local shortGame = #gameName > 10 and string.sub(gameName, 1, 8) .. ".." or gameName
-            local displayStr = scriptInfo.name .. " (" .. shortGame .. ")"
+            -- Formato: Nome do Script (Nome do Jogo)
+            local displayStr = scriptInfo.name .. " (" .. gameName .. ")"
             table.insert(AutoExecOptions, displayStr)
+            -- Usa o nome completo no map para evitar colisões
             autoExecMap[displayStr] = { game = gameName, script = scriptInfo.name, url = scriptInfo.url }
         end
     end
@@ -236,8 +253,42 @@ if autoExecData.script ~= "None" then
     end
 end
 
+local SettingsTab = Window:Tab({ Title = "Settings", Icon = "settings" })
+local AutoExecSection = SettingsTab:Section({ Title = "Auto Execute" })
+
+AutoExecSection:Paragraph({ 
+    Title = "Injeção Automática", 
+    Desc = "Escolhe um script para ser injetado automaticamente quando entrares no jogo correspondente." 
+})
+
+AutoExecSection:Dropdown({
+    Title = "Selecionar Script",
+    Desc = "Seleciona 'None' para desativar.",
+    Values = AutoExecOptions,
+    Value = currentDisplay,
+    Callback = function(option)
+        if option == "None" then
+            autoExecData.enabled = false
+            autoExecData.game = "None"
+            autoExecData.script = "None"
+            autoExecData.url = "None"
+            autoExecData.placeId = 0
+        else
+            local data = autoExecMap[option]
+            if data then
+                autoExecData.enabled = true
+                autoExecData.game = data.game
+                autoExecData.script = data.script
+                autoExecData.url = data.url
+                autoExecData.placeId = game.PlaceId -- Guarda o ID do jogo atual
+            end
+        end
+        saveAutoExec()
+    end
+})
+
 -- ==========================================
--- 9. FAVORITES CONFIG
+-- 7. SISTEMA DE FAVORITOS
 -- ==========================================
 local FavsFile = "EclipseHub_Favs.json"
 local favoritesData = {}
@@ -336,7 +387,7 @@ FavTab:Dropdown({
 refreshFavoritesUI()
 
 -- ==========================================
--- 10. GAME TABS
+-- 8. ABAS DOS JOGOS
 -- ==========================================
 for _, gameName in ipairs(Games) do
     local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
@@ -368,13 +419,14 @@ end
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
 
 -- ==========================================
--- 11. KEYBIND CONFIG
+-- 9. SISTEMA DE KEYBIND (NOVO VISUAL)
 -- ==========================================
 local KeybindFile = "EclipseHub_Keybind.json"
 local currentToggleKey: Enum.KeyCode = Enum.KeyCode.Insert
 local isLoaderOpen: boolean = true
 local captureActive: boolean = false
 
+-- Carregar config guardada
 if isfile and isfile(KeybindFile) then
     local ok, content = pcall(readfile, KeybindFile)
     if ok and content then
@@ -386,6 +438,7 @@ if isfile and isfile(KeybindFile) then
     end
 end
 
+-- Guardar config
 local function saveKeybind()
     if writefile then
         pcall(function()
@@ -394,10 +447,12 @@ local function saveKeybind()
     end
 end
 
+-- Encontrar o ScreenGui do loader
 local function getLoaderGui(): ScreenGui?
     local ok, coreGui = pcall(function() return game:GetService("CoreGui") end)
     if not ok or not coreGui then return nil end
-    for _, v in ipairs(coreGui:GetDescendants()) do
+    -- Otimização: procura apenas nos filhos diretos e não em todos os descendentes
+    for _, v in ipairs(coreGui:GetChildren()) do
         if v:IsA("ScreenGui") and (v.Name == "WindUI" or v.Name:find("WindUI") or v.Name:find("Eclipse")) then
             return v
         end
@@ -405,9 +460,11 @@ local function getLoaderGui(): ScreenGui?
     return nil
 end
 
+-- Mostrar / esconder loader
 local function setLoaderVisible(visible: boolean)
     isLoaderOpen = visible
     local done = false
+
     pcall(function()
         if visible then
             if Window.Open then Window:Open(); done = true end
@@ -418,7 +475,9 @@ local function setLoaderVisible(visible: boolean)
 
     if not done then
         local gui = getLoaderGui()
-        if gui then gui.Enabled = visible end
+        if gui then
+            gui.Enabled = visible
+        end
     end
 end
 
@@ -426,88 +485,55 @@ local function toggleLoader()
     setLoaderVisible(not isLoaderOpen)
 end
 
--- ==========================================
--- 12. SETTINGS TAB (UI POLISHED)
--- ==========================================
-local SettingsTab = Window:Tab({ Title = "Settings", Icon = "settings" })
+-- UI no Settings Tab (Secção de Keybind)
+local KeybindSection = SettingsTab:Section({ Title = "Keybind & Interface" })
 
--- Section 1: Auto Execute
-local AutoSec = SettingsTab:Section({ Title = "Auto Execute", TextXAlignment = "Left" })
-AutoSec:Paragraph({ 
-    Title = "Injeção Automática", 
-    Desc = "Escolha um script para rodar assim que você entrar no jogo." 
+local keyStatusLabel = KeybindSection:Paragraph({
+    Title = "Tecla atual: " .. currentToggleKey.Name,
+    Desc = "Pressiona esta tecla em qualquer momento para abrir ou fechar o menu."
 })
 
-AutoSec:Dropdown({
-    Title = "Selecionar Script",
-    Values = AutoExecOptions,
-    Value = currentDisplay,
-    Callback = function(option)
-        if option == "None" then
-            autoExecData.enabled = false
-            autoExecData.game = "None"
-            autoExecData.script = "None"
-            autoExecData.url = "None"
-        else
-            local data = autoExecMap[option]
-            if data then
-                autoExecData.enabled = true
-                autoExecData.game = data.game
-                autoExecData.script = data.script
-                autoExecData.url = data.url
-            end
-        end
-        saveAutoExec()
-    end
-})
-
--- Section 2: Loader Keybind
-local KeySec = SettingsTab:Section({ Title = "Tecla de Atalho", TextXAlignment = "Left" })
-
-local keyStatusLabel = KeySec:Paragraph({
-    Title = "Tecla Atual: " .. currentToggleKey.Name,
-    Desc = "Pressione esta tecla a qualquer momento para abrir ou fechar o menu."
-})
-
-local captureBtn = KeySec:Button({
+local captureBtn = KeybindSection:Button({
     Title = "Alterar Tecla do Loader",
-    Desc = "Clique aqui e depois pressione a nova tecla.",
+    Desc = "Clica aqui e depois pressiona a nova tecla no teu teclado.",
+    Icon = "keyboard",
     Callback = function()
         captureActive = true
-        keyStatusLabel:SetTitle("Tecla Atual: " .. currentToggleKey.Name .. " (Aguardando...)")
-        captureBtn:SetTitle("Pressione a nova tecla...")
-        notify("Eclipse", "Pressione a tecla desejada para definir como toggle.")
+        keyStatusLabel:SetTitle("Tecla atual: " .. currentToggleKey.Name .. " (Aguardando...)")
+        captureBtn:SetTitle("Aguardando tecla...")
+        notify("Eclipse", "Pressiona a tecla desejada para definir como toggle.")
     end
 })
 
 local function refreshKeyUI()
-    keyStatusLabel:SetTitle("Tecla Atual: " .. currentToggleKey.Name)
+    keyStatusLabel:SetTitle("Tecla atual: " .. currentToggleKey.Name)
     captureBtn:SetTitle("Alterar Tecla do Loader")
 end
 
--- ==========================================
--- 13. INPUT LISTENER & AUTO-EXEC
--- ==========================================
+-- Listener global de input
 UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
-    if processed then return end
     if input.KeyCode == Enum.KeyCode.Unknown then return end
 
     if captureActive then
+        if processed then return end -- Ignora cliques na UI enquanto tenta alterar a tecla
         captureActive = false
         currentToggleKey = input.KeyCode
         saveKeybind()
         refreshKeyUI()
-        notify("Eclipse", "Tecla alterada para: " .. input.KeyCode.Name)
+        notify("Eclipse", "Tecla do loader alterada para: " .. input.KeyCode.Name)
         return
     end
 
+    -- Permite fechar o menu mesmo que estejas a escrever noutra TextBox externa
     if input.KeyCode == currentToggleKey then
         toggleLoader()
     end
 end)
 
+-- Estado inicial visível
 setLoaderVisible(true)
 
+-- Esconder botão de fechar padrão do WindUI (para só a keybind fechar)
 task.spawn(function()
     task.wait(0.2)
     local gui = getLoaderGui()
@@ -520,19 +546,27 @@ task.spawn(function()
     end
 end)
 
+-- ==========================================
+-- 10. EXECUÇÃO DO AUTO EXECUTE AO ABRIR
+-- ==========================================
 if getgenv().AutoExecute ~= nil then
     autoExecData.enabled = getgenv().AutoExecute
 end
 
+-- Verifica se o Auto Exec está ligado, se o script não é "None" E se estás no jogo correto (PlaceId)
 if autoExecData.enabled and autoExecData.script ~= "None" and autoExecData.url ~= "None" then
-    task.spawn(function()
-        task.wait(3)
-        local ok, err = executeScript(autoExecData.script, autoExecData.url)
-        if ok then
-            notify("Eclipse", "Auto Executado: " .. autoExecData.script)
-            log("AUTO-EXEC OK: " .. autoExecData.script)
-        else
-            log("AUTO-EXEC ERRO: " .. tostring(err))
-        end
-    end)
+    if autoExecData.placeId == game.PlaceId then
+        task.spawn(function()
+            task.wait(3)
+            local ok, err = executeScript(autoExecData.script, autoExecData.url)
+            if ok then
+                notify("Eclipse", "Auto Executado: " .. autoExecData.script)
+                log("AUTO-EXEC OK: " .. autoExecData.script)
+            else
+                log("AUTO-EXEC ERRO: " .. tostring(err))
+            end
+        end)
+    else
+        log("AUTO-EXEC: Ignorado (Estás no jogo errado).")
+    end
 end
