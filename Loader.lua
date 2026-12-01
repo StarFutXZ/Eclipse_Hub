@@ -495,22 +495,18 @@ task.spawn(function()
 end)
 
 -- ==========================================
--- 8.5. SISTEMA DE PESQUISA (aba extra)
+-- 8.5. SISTEMA DE PESQUISA LIMPO (Aba extra)
 -- ==========================================
 local SearchTab = Window:Tab({ Title = "Pesquisar", Icon = "search" })
 
-SearchTab:Paragraph({ 
-    Title = "Pesquisar Jogos e Scripts", 
-    Desc = "Escreve o nome de um jogo (ex: Blade Ball, Blox Strike) ou de um script para o encontrar rapidamente." 
-})
-
+-- Secção onde os resultados vão aparecer
 local searchResultsSection = SearchTab:Section({ Title = "Resultados" })
 local refreshSearchResults
 
-local searchInput = SearchTab:Input({
-    Title = "Pesquisar",
-    Desc = "Filtra os jogos e scripts enquanto escreves.",
-    Placeholder = "Ex: Blade Ball, Dead Rails, Nauru...",
+-- Apenas a barra de pesquisa (limpa)
+SearchTab:Input({
+    Title = "O que procuras?",
+    Placeholder = "Digite o nome do jogo (ex: Blade Ball)...",
     Callback = function(text)
         if refreshSearchResults then
             refreshSearchResults(text or "")
@@ -524,25 +520,27 @@ refreshSearchResults = function(query)
 
     local q = string.lower(query or "")
     if q == "" then
-        searchResultsSection:Paragraph({ Title = "Escreve algo para pesquisar...", Desc = "" })
+        searchResultsSection:Paragraph({ Title = "Aguardando pesquisa...", Desc = "Digite o nome do jogo na barra acima." })
         return
     end
 
     local found = 0
 
     for _, gameName in ipairs(Games) do
+        -- Verifica se o nome do JOGO corresponde à pesquisa
         local gameMatches = string.find(string.lower(gameName), q, 1, true) ~= nil
-        local scriptsForGame = GameScripts[gameName]
 
-        if scriptsForGame and #scriptsForGame > 0 then
-            for _, scriptInfo in ipairs(scriptsForGame) do
-                local scriptMatches = string.find(string.lower(scriptInfo.name), q, 1, true) ~= nil
+        if gameMatches then
+            found = found + 1
+            -- Mostra o nome do jogo que encontraste
+            searchResultsSection:Paragraph({ Title = "🎮 " .. gameName, Desc = "Scripts encontrados:" })
 
-                if gameMatches or scriptMatches then
-                    found = found + 1
+            local scriptsForGame = GameScripts[gameName]
+            if scriptsForGame and #scriptsForGame > 0 then
+                for _, scriptInfo in ipairs(scriptsForGame) do
                     searchResultsSection:Button({
                         Title = scriptInfo.name,
-                        Desc = "Jogo: " .. gameName .. "  •  Clique para executar",
+                        Desc = "Clique para executar",
                         Callback = function()
                             task.spawn(function()
                                 local ok, err = executeScript(scriptInfo.name, scriptInfo.url)
@@ -556,18 +554,14 @@ refreshSearchResults = function(query)
                         end,
                     })
                 end
+            else
+                searchResultsSection:Paragraph({ Title = "Nenhum script", Desc = "Este jogo ainda não tem scripts." })
             end
-        elseif gameMatches then
-            found = found + 1
-            searchResultsSection:Paragraph({ 
-                Title = gameName, 
-                Desc = "Este jogo ainda não tem scripts." 
-            })
         end
     end
 
     if found == 0 then
-        searchResultsSection:Paragraph({ Title = "Nenhum resultado", Desc = "Tenta outro termo." })
+        searchResultsSection:Paragraph({ Title = "Nenhum jogo encontrado", Desc = "Tenta escrever de forma diferente." })
     end
 end
 
