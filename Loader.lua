@@ -1,5 +1,5 @@
 --!strict
--- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Sidebar Divider ]]
+-- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Collapsible Games Folder ]]
 
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
@@ -7,6 +7,17 @@ local player = game.Players.LocalPlayer
 
 local function notify(title, text)
     pcall(function() game.StarterGui:SetCore("SendNotification", { Title = title, Text = text, Duration = 5 }) end)
+end
+
+local function getLoaderGui(): ScreenGui?
+    local ok, coreGui = pcall(function() return game:GetService("CoreGui") end)
+    if not ok or not coreGui then return nil end
+    for _, v in ipairs(coreGui:GetDescendants()) do
+        if v:IsA("ScreenGui") and (v.Name == "WindUI" or v.Name:find("WindUI") or v.Name:find("Eclipse")) then
+            return v
+        end
+    end
+    return nil
 end
 
 -- ==========================================
@@ -380,9 +391,14 @@ pcall(function()
 end)
 
 -- ==========================================
--- 8. ABAS DOS JOGOS
+-- 8. ABAS DOS JOGOS (COM PASTA COLAPSÁVEL)
 -- ==========================================
+local GamesFolderTab = Window:Tab({ Title = "Jogos", Icon = "folder" })
+GamesFolderTab:Paragraph({ Title = "Pasta de Jogos", Desc = "Clique na aba 'Jogos' no menu lateral para abrir ou fechar a lista de jogos." })
+
+local gameTabNames = {}
 for _, gameName in ipairs(Games) do
+    table.insert(gameTabNames, gameName)
     local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
     Tab:Paragraph({ Title = gameName .. " :: Scripts", Desc = "Selecione um script abaixo para injetar no jogo." })
     
@@ -411,6 +427,51 @@ end
 
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
 
+-- Lógica da Pasta de Jogos (Esconder/Mostrar Abas)
+task.spawn(function()
+    task.wait(1.5) -- Aguarda o WindUI construir a UI
+    local gui = getLoaderGui()
+    if not gui then return end
+    
+    local gamesExpanded = false
+    
+    local function updateTabsVisibility(visible)
+        for _, v in ipairs(gui:GetDescendants()) do
+            if v:IsA("TextButton") then
+                local label = v:FindFirstChildWhichIsA("TextLabel")
+                local text = label and label.Text or v.Text
+                if table.find(gameTabNames, text) then
+                    v.Visible = visible
+                end
+            end
+        end
+    end
+    
+    -- Esconde os jogos inicialmente
+    updateTabsVisibility(gamesExpanded)
+    
+    -- Encontra o botão "Jogos" na sidebar
+    local folderBtn = nil
+    for _, v in ipairs(gui:GetDescendants()) do
+        if v:IsA("TextButton") then
+            local label = v:FindFirstChildWhichIsA("TextLabel")
+            local text = label and label.Text or v.Text
+            if text == "Jogos" then
+                folderBtn = v
+                break
+            end
+        end
+    end
+    
+    -- Adiciona o evento de clique
+    if folderBtn then
+        folderBtn.MouseButton1Click:Connect(function()
+            gamesExpanded = not gamesExpanded
+            updateTabsVisibility(gamesExpanded)
+        end)
+    end
+end)
+
 -- ==========================================
 -- 9. SISTEMA DE KEYBIND (ABRIR / FECHAR LOADER)
 -- ==========================================
@@ -436,17 +497,6 @@ local function saveKeybind()
             writefile(KeybindFile, HttpService:JSONEncode({ key = currentToggleKey.Name }))
         end)
     end
-end
-
-local function getLoaderGui(): ScreenGui?
-    local ok, coreGui = pcall(function() return game:GetService("CoreGui") end)
-    if not ok or not coreGui then return nil end
-    for _, v in ipairs(coreGui:GetDescendants()) do
-        if v:IsA("ScreenGui") and (v.Name == "WindUI" or v.Name:find("WindUI") or v.Name:find("Eclipse")) then
-            return v
-        end
-    end
-    return nil
 end
 
 local function setLoaderVisible(visible: boolean)
