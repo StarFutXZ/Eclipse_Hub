@@ -618,7 +618,7 @@ for _, gameName in ipairs(Games) do
 end
 
 -- ==========================================
--- 10. BARRA DE PESQUISA DIRETA ABAIXO DE CONFIGURAÇÕES (REVISADA)
+-- 10. BARRA DE PESQUISA DIRETA ABAIXO DE CONFIGURAÇÕES
 -- ==========================================
 task.spawn(function()
 	local gui: ScreenGui? = nil
@@ -634,7 +634,6 @@ task.spawn(function()
 		return
 	end
 
-	-- Localiza o ScrollingFrame da barra lateral que contém Configurações e jogos
 	local sideScroll: ScrollingFrame? = nil
 	local settingsText: GuiObject? = nil
 
@@ -670,7 +669,6 @@ task.spawn(function()
 		return
 	end
 
-	-- Encontra o item filho direto de sideScroll que contém Configurações
 	local settingsItem: GuiObject? = nil
 	for _, child in ipairs(sideScroll:GetChildren()) do
 		if child:IsA("GuiObject") and settingsText:IsDescendantOf(child) then
@@ -679,7 +677,6 @@ task.spawn(function()
 		end
 	end
 
-	-- Remove instâncias anteriores caso o script seja executado novamente
 	for _, oldName in ipairs({ "CustomSearchButton", "CustomSidebarSearch" }) do
 		for _, existing in ipairs(gui:GetDescendants()) do
 			if existing.Name == oldName then
@@ -688,9 +685,36 @@ task.spawn(function()
 		end
 	end
 
-	local settingsOrder = if settingsItem then settingsItem.LayoutOrder else 2
+	-- Ordena todos os GuiObjects da sidebar pela ordem visual/LayoutOrder atual e reatribui com margem
+	local orderedItems: { GuiObject } = {}
+	for _, child in ipairs(sideScroll:GetChildren()) do
+		if child:IsA("GuiObject") and not child:IsA("UIListLayout") and not child:IsA("UIPadding") then
+			table.insert(orderedItems, child)
+		end
+	end
 
-	-- Botão "Pesquisar" na barra lateral logo após Configurações (sem abrir aba à direita)
+	table.sort(orderedItems, function(a, b)
+		if a.LayoutOrder ~= b.LayoutOrder then
+			return a.LayoutOrder < b.LayoutOrder
+		end
+		return a.AbsolutePosition.Y < b.AbsolutePosition.Y
+	end)
+
+	local step = 10
+	local currentOrder = step
+	local searchBtnOrder = currentOrder + 5
+	local searchBoxOrder = currentOrder + 6
+
+	for _, item in ipairs(orderedItems) do
+		item.LayoutOrder = currentOrder
+		if item == settingsItem then
+			searchBtnOrder = currentOrder + 3
+			searchBoxOrder = currentOrder + 4
+		end
+		currentOrder += step
+	end
+
+	-- Botão "Pesquisar" diretamente abaixo de Configurações (não abre aba à direita)
 	local SearchButton = Instance.new("TextButton")
 	SearchButton.Name = "CustomSearchButton"
 	SearchButton.Size = UDim2.new(1, -12, 0, 32)
@@ -701,7 +725,7 @@ task.spawn(function()
 	SearchButton.Font = Enum.Font.GothamMedium
 	SearchButton.TextSize = 13
 	SearchButton.TextXAlignment = Enum.TextXAlignment.Left
-	SearchButton.LayoutOrder = settingsOrder + 1
+	SearchButton.LayoutOrder = searchBtnOrder
 	SearchButton.Parent = sideScroll
 
 	local btnCorner = Instance.new("UICorner")
@@ -722,7 +746,7 @@ task.spawn(function()
 	SearchBox.Font = Enum.Font.Gotham
 	SearchBox.TextSize = 13
 	SearchBox.TextXAlignment = Enum.TextXAlignment.Left
-	SearchBox.LayoutOrder = settingsOrder + 2
+	SearchBox.LayoutOrder = searchBoxOrder
 	SearchBox.Visible = false
 	SearchBox.Parent = sideScroll
 
