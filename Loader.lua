@@ -618,11 +618,11 @@ for _, gameName in ipairs(Games) do
 end
 
 -- ==========================================
--- 10. BARRA DE PESQUISA DIRETA NA SIDEBAR
+-- 10. BARRA DE PESQUISA DIRETA NA SIDEBAR (REVISADA)
 -- ==========================================
 task.spawn(function()
 	local gui: ScreenGui? = nil
-	for _ = 1, 20 do
+	for _ = 1, 30 do
 		gui = getLoaderGui()
 		if gui then
 			break
@@ -630,15 +630,16 @@ task.spawn(function()
 		task.wait(0.25)
 	end
 	if not gui then
+		warn("[Eclipse Hub Search] ScreenGui não encontrado.")
 		return
 	end
 
-	-- Localiza o ScrollingFrame que contém os botões da sidebar (Favoritos, Configurações, Jogos)
+	-- Localiza o ScrollingFrame da barra lateral onde consta "Configurações"
 	local targetScroll: ScrollingFrame? = nil
 	for _, desc in ipairs(gui:GetDescendants()) do
 		if desc:IsA("ScrollingFrame") then
 			for _, child in ipairs(desc:GetDescendants()) do
-				if (child:IsA("TextLabel") or child:IsA("TextButton")) and child.Text == "Configurações" then
+				if (child:IsA("TextLabel") or child:IsA("TextButton")) and string.find(string.lower(child.Text), "config", 1, true) then
 					targetScroll = desc
 					break
 				end
@@ -650,10 +651,11 @@ task.spawn(function()
 	end
 
 	if not targetScroll then
+		warn("[Eclipse Hub Search] ScrollingFrame da sidebar não encontrado.")
 		return
 	end
 
-	-- Limpa instâncias anteriores em caso de reload
+	-- Remove instâncias anteriores caso o script seja executado novamente
 	for _, name in ipairs({ "CustomSearchButton", "CustomSidebarSearch" }) do
 		local old = targetScroll:FindFirstChild(name)
 		if old then
@@ -661,10 +663,10 @@ task.spawn(function()
 		end
 	end
 
-	-- Determina LayoutOrder logo após "Configurações"
+	-- Obtém o LayoutOrder de Configurações para posicionar o botão e a barra logo abaixo
 	local settingsOrder = 2
 	for _, child in ipairs(targetScroll:GetDescendants()) do
-		if (child:IsA("TextLabel") or child:IsA("TextButton")) and child.Text == "Configurações" then
+		if (child:IsA("TextLabel") or child:IsA("TextButton")) and string.find(string.lower(child.Text), "config", 1, true) then
 			local cur: Instance? = child
 			while cur and cur ~= targetScroll do
 				if cur:IsA("GuiObject") and cur.LayoutOrder > 0 then
@@ -677,7 +679,7 @@ task.spawn(function()
 		end
 	end
 
-	-- Botão "Pesquisar" diretamente na barra lateral (não abre aba à direita)
+	-- Botão "Pesquisar" diretamente na barra lateral (sem abrir aba à direita)
 	local SearchButton = Instance.new("TextButton")
 	SearchButton.Name = "CustomSearchButton"
 	SearchButton.Size = UDim2.new(1, -12, 0, 32)
@@ -722,13 +724,8 @@ task.spawn(function()
 	boxCorner.CornerRadius = UDim.new(0, 6)
 	boxCorner.Parent = SearchBox
 
-	-- Mapeia cada nome de jogo ao seu container/botão na sidebar
+	-- Mapeia cada item da lista de jogos na sidebar
 	local gameEntries: { { name: string, guiObj: GuiObject } } = {}
-	local protectedNames = {
-		["Favoritos"] = true,
-		["Configurações"] = true,
-	}
-
 	for _, child in ipairs(targetScroll:GetChildren()) do
 		if child:IsA("GuiObject") and child ~= SearchButton and child ~= SearchBox then
 			local matchedGame: string? = nil
@@ -736,12 +733,14 @@ task.spawn(function()
 
 			for _, lbl in ipairs(child:GetDescendants()) do
 				if lbl:IsA("TextLabel") or lbl:IsA("TextButton") then
-					if protectedNames[lbl.Text] then
+					local lowerText = string.lower(lbl.Text)
+					if string.find(lowerText, "favorit", 1, true) or string.find(lowerText, "config", 1, true) then
 						isProtected = true
 						break
 					end
 					for _, gName in ipairs(Games) do
-						if lbl.Text == gName then
+						local lowerGame = string.lower(gName)
+						if lowerText == lowerGame or string.find(lowerText, lowerGame, 1, true) then
 							matchedGame = gName
 							break
 						end
