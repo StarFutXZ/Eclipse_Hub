@@ -669,12 +669,10 @@ task.spawn(function()
 		return
 	end
 
-	local settingsItem: GuiObject? = nil
-	for _, child in ipairs(sideScroll:GetChildren()) do
-		if child:IsA("GuiObject") and settingsText:IsDescendantOf(child) then
-			settingsItem = child
-			break
-		end
+	-- Garante que o UIListLayout ordena por LayoutOrder
+	local listLayout = sideScroll:FindFirstChildWhichIsA("UIListLayout", true)
+	if listLayout then
+		listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	end
 
 	for _, oldName in ipairs({ "CustomSearchButton", "CustomSidebarSearch" }) do
@@ -685,36 +683,62 @@ task.spawn(function()
 		end
 	end
 
-	-- Ordena todos os GuiObjects da sidebar pela ordem visual/LayoutOrder atual e reatribui com margem
-	local orderedItems: { GuiObject } = {}
+	-- Mapeia filhos diretos de sideScroll para ordenar: Favoritos (10) -> Configurações (20) -> Pesquisar (30) -> SearchBox (40) -> Jogos (50+)
+	local gameEntries: { { name: string, guiObj: GuiObject } } = {}
+	local favObj: GuiObject? = nil
+	local cfgObj: GuiObject? = nil
+	local otherObjs: { GuiObject } = {}
+
 	for _, child in ipairs(sideScroll:GetChildren()) do
 		if child:IsA("GuiObject") and not child:IsA("UIListLayout") and not child:IsA("UIPadding") then
-			table.insert(orderedItems, child)
+			local matchedGame: string? = nil
+			local isFav = false
+			local isCfg = false
+
+			for _, lbl in ipairs(child:GetDescendants()) do
+				if lbl:IsA("TextLabel") or lbl:IsA("TextButton") then
+					local lowerText = string.lower(lbl.Text)
+					if string.find(lowerText, "favorit", 1, true) then
+						isFav = true
+						break
+					elseif string.find(lowerText, "config", 1, true) then
+						isCfg = true
+						break
+					else
+						for _, gName in ipairs(Games) do
+							local lowerGame = string.lower(gName)
+							if lowerText == lowerGame or string.find(lowerText, lowerGame, 1, true) then
+								matchedGame = gName
+								break
+							end
+						end
+						if matchedGame then
+							break
+						end
+					end
+				end
+			end
+
+			if isFav then
+				favObj = child
+			elseif isCfg then
+				cfgObj = child
+			elseif matchedGame then
+				table.insert(gameEntries, { name = matchedGame, guiObj = child })
+			else
+				table.insert(otherObjs, child)
+			end
 		end
 	end
 
-	table.sort(orderedItems, function(a, b)
-		if a.LayoutOrder ~= b.LayoutOrder then
-			return a.LayoutOrder < b.LayoutOrder
-		end
-		return a.AbsolutePosition.Y < b.AbsolutePosition.Y
-	end)
-
-	local step = 10
-	local currentOrder = step
-	local searchBtnOrder = currentOrder + 5
-	local searchBoxOrder = currentOrder + 6
-
-	for _, item in ipairs(orderedItems) do
-		item.LayoutOrder = currentOrder
-		if item == settingsItem then
-			searchBtnOrder = currentOrder + 3
-			searchBoxOrder = currentOrder + 4
-		end
-		currentOrder += step
+	if favObj then
+		favObj.LayoutOrder = 10
+	end
+	if cfgObj then
+		cfgObj.LayoutOrder = 20
 	end
 
-	-- Botão "Pesquisar" diretamente abaixo de Configurações (não abre aba à direita)
+	-- Botão "Pesquisar" diretamente abaixo de Configurações (LayoutOrder = 30)
 	local SearchButton = Instance.new("TextButton")
 	SearchButton.Name = "CustomSearchButton"
 	SearchButton.Size = UDim2.new(1, -12, 0, 32)
@@ -725,14 +749,14 @@ task.spawn(function()
 	SearchButton.Font = Enum.Font.GothamMedium
 	SearchButton.TextSize = 13
 	SearchButton.TextXAlignment = Enum.TextXAlignment.Left
-	SearchButton.LayoutOrder = searchBtnOrder
+	SearchButton.LayoutOrder = 30
 	SearchButton.Parent = sideScroll
 
 	local btnCorner = Instance.new("UICorner")
 	btnCorner.CornerRadius = UDim.new(0, 6)
 	btnCorner.Parent = SearchButton
 
-	-- Caixa de texto logo abaixo do botão Pesquisar na barra lateral
+	-- Caixa de texto logo abaixo de Pesquisar (LayoutOrder = 40)
 	local SearchBox = Instance.new("TextBox")
 	SearchBox.Name = "CustomSidebarSearch"
 	SearchBox.Size = UDim2.new(1, -12, 0, 32)
@@ -746,7 +770,7 @@ task.spawn(function()
 	SearchBox.Font = Enum.Font.Gotham
 	SearchBox.TextSize = 13
 	SearchBox.TextXAlignment = Enum.TextXAlignment.Left
-	SearchBox.LayoutOrder = searchBoxOrder
+	SearchBox.LayoutOrder = 40
 	SearchBox.Visible = false
 	SearchBox.Parent = sideScroll
 
@@ -759,20 +783,24 @@ task.spawn(function()
 	boxCorner.CornerRadius = UDim.new(0, 6)
 	boxCorner.Parent = SearchBox
 
+	local nextGameOrder = 50
+	for _, obj in ipairs(otherObjs) do
+		obj.LayoutOrder = nextGameOrder
+		nextGameOrder += 10
+	end
+	for _, entry in ipairs(gameEntries) do
+		entry.guiObj.LayoutOrder = nextGameOrder
+		nextGameOrder += 10
+	end
+
 	local function collectGameEntries()
 		local entries: { { name: string, guiObj: GuiObject } } = {}
 		for _, child in ipairs(sideScroll:GetChildren()) do
-			if child:IsA("GuiObject") and child ~= SearchButton and child ~= SearchBox and child ~= settingsItem then
+			if child:IsA("GuiObject") and child ~= SearchButton and child ~= SearchBox and child ~= favObj and child ~= cfgObj then
 				local matchedGame: string? = nil
-				local isProtected = false
-
 				for _, lbl in ipairs(child:GetDescendants()) do
 					if lbl:IsA("TextLabel") or lbl:IsA("TextButton") then
 						local lowerText = string.lower(lbl.Text)
-						if string.find(lowerText, "favorit", 1, true) or string.find(lowerText, "config", 1, true) then
-							isProtected = true
-							break
-						end
 						for _, gName in ipairs(Games) do
 							local lowerGame = string.lower(gName)
 							if lowerText == lowerGame or string.find(lowerText, lowerGame, 1, true) then
@@ -785,8 +813,7 @@ task.spawn(function()
 						end
 					end
 				end
-
-				if not isProtected and matchedGame then
+				if matchedGame then
 					table.insert(entries, { name = matchedGame, guiObj = child })
 				end
 			end
@@ -794,7 +821,7 @@ task.spawn(function()
 		return entries
 	end
 
-	local gameEntries = collectGameEntries()
+	gameEntries = collectGameEntries()
 
 	local function applyGameFilter(rawQuery: string)
 		local query = string.lower(string.gsub(rawQuery, "^%s*(.-)%s*$", "%1"))
