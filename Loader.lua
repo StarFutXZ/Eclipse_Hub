@@ -1,5 +1,5 @@
 --!strict
--- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Sidebar Search ]]
+-- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Injected Sidebar Search ]]
 
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
@@ -146,7 +146,6 @@ local Window = WindUI:CreateWindow({
     Theme = "Dark",
     SideBarWidth = 200,
     HasOutline = true,
-    SearchBar = true, -- ⬅️ ISSO CRIA A BARRA DE PESQUISA DIRETAMENTE NA LATERAL
     User = {
         Enabled = true,
         Name = player.DisplayName,
@@ -503,8 +502,10 @@ Window:Divider()
 -- ==========================================
 -- 9. ABAS DOS JOGOS
 -- ==========================================
+local GameTabs = {}
 for _, gameName in ipairs(Games) do
     local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
+    GameTabs[gameName] = Tab
     
     Tab:Paragraph({ Title = gameName .. " :: Scripts", Desc = "Selecione um script abaixo para injetar no jogo." })
     
@@ -532,7 +533,90 @@ for _, gameName in ipairs(Games) do
 end
 
 -- ==========================================
--- 10. EXECUÇÃO DO AUTO EXECUTE AO ABRIR
+-- 10. INJEÇÃO DA BARRA DE PESQUISA NA SIDEBAR
+-- ==========================================
+task.spawn(function()
+    task.wait(1.5) -- Aguarda o WindUI renderizar o menu na lateral
+    local SideBar = Window.GUI and Window.GUI:FindFirstChild("SideBar", true)
+    if not SideBar then return end
+    
+    local ScrollingFrame = SideBar:FindFirstChildWhichIsA("ScrollingFrame", true)
+    if not ScrollingFrame then return end
+    
+    -- Remove se já existir (para caso dês reload)
+    local existingBtn = ScrollingFrame:FindFirstChild("CustomSearchButton")
+    local existingBox = ScrollingFrame:FindFirstChild("CustomSidebarSearch")
+    if existingBtn then existingBtn:Destroy() end
+    if existingBox then existingBox:Destroy() end
+    
+    -- 1. Cria o botão "Pesquisar" na lateral
+    local SearchButton = Instance.new("TextButton")
+    SearchButton.Name = "CustomSearchButton"
+    SearchButton.Size = UDim2.new(1, -20, 0, 35)
+    SearchButton.BackgroundTransparency = 1
+    SearchButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    SearchButton.Text = "🔍 Pesquisar"
+    SearchButton.Font = Enum.Font.Gotham
+    SearchButton.TextSize = 14
+    SearchButton.TextXAlignment = Enum.TextXAlignment.Left
+    SearchButton.Parent = ScrollingFrame
+    SearchButton.LayoutOrder = 3 -- Fica entre Configurações e os Jogos
+    
+    local btnPadding = Instance.new("UIPadding")
+    btnPadding.PaddingLeft = UDim.new(0, 10)
+    btnPadding.Parent = SearchButton
+    
+    -- 2. Cria a TextBox (escondida por padrão)
+    local SearchBox = Instance.new("TextBox")
+    SearchBox.Name = "CustomSidebarSearch"
+    SearchBox.Size = UDim2.new(1, -20, 0, 35)
+    SearchBox.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    SearchBox.BackgroundTransparency = 0.2
+    SearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+    SearchBox.PlaceholderText = "Digite o jogo..."
+    SearchBox.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
+    SearchBox.Font = Enum.Font.Gotham
+    SearchBox.TextSize = 14
+    SearchBox.TextXAlignment = Enum.TextXAlignment.Left
+    SearchBox.Parent = ScrollingFrame
+    SearchBox.LayoutOrder = 4
+    SearchBox.Visible = false -- Começa escondida
+    
+    local padding = Instance.new("UIPadding")
+    padding.PaddingLeft = UDim.new(0, 10)
+    padding.Parent = SearchBox
+    
+    local UICorner = Instance.new("UICorner")
+    UICorner.CornerRadius = UDim.new(0, 6)
+    UICorner.Parent = SearchBox
+    
+    -- Quando clica em "Pesquisar", mostra/esconde a barra
+    SearchButton.MouseButton1Click:Connect(function()
+        SearchBox.Visible = not SearchBox.Visible
+        if SearchBox.Visible then
+            SearchBox:CaptureFocus() -- Põe o cursor para escrever logo
+        end
+    end)
+    
+    -- Quando escreve, filtra os jogos
+    SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+        local query = string.lower(SearchBox.Text)
+        for _, gameName in ipairs(Games) do
+            local tab = GameTabs[gameName]
+            if tab then
+                -- Se o nome tiver o que escreveste ou se a barra tiver vazia
+                if query == "" or string.find(string.lower(gameName), query, 1, true) then
+                    if tab.Show then tab:Show() end
+                else
+                    if tab.Hide then tab:Hide() end
+                end
+            end
+        end
+    end)
+end)
+
+-- ==========================================
+-- 11. EXECUÇÃO DO AUTO EXECUTE AO ABRIR
 -- ==========================================
 if getgenv().AutoExecute ~= nil then
     autoExecData.enabled = getgenv().AutoExecute
