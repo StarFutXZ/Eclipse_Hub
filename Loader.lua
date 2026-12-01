@@ -392,14 +392,14 @@ pcall(function()
 end)
 
 -- ==========================================
--- 8. ABAS DOS JOGOS (BOTÃO ESCONDER / MOSTRAR ABAIXO DE JOGOS)
+-- 8. ABAS DOS JOGOS (ESCONDER / MOSTRAR ABAIXO DE JOGOS)
 -- ==========================================
-local gamesExpanded = false -- false = abas de jogos escondidas; true = visíveis
+local gamesExpanded = false -- false = abas abaixo de Jogos escondidas; true = visíveis
 
 local GamesFolderTab = Window:Tab({ Title = "Jogos", Icon = "folder" })
 GamesFolderTab:Paragraph({
     Title = "Pasta de Jogos",
-    Desc = "Clica no botão abaixo para esconder ou mostrar todas as abas de jogos em baixo."
+    Desc = "Clica no botão abaixo para esconder ou mostrar todas as abas abaixo de Jogos."
 })
 
 local toggleGamesTabs: () -> () = function() end
@@ -443,7 +443,7 @@ end
 LogTab:Paragraph({ Title = "Log", Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" })
 
 -- ==========================================
--- CONTROLE REAL DAS ABAS DE JOGOS ABAIXO DE "JOGOS"
+-- OCULTAR REAL DE TUDO ABAIXO DE "JOGOS" NA SIDEBAR
 -- ==========================================
 task.spawn(function()
     task.wait(1.5)
@@ -451,53 +451,72 @@ task.spawn(function()
     local gui = getLoaderGui()
     if not gui then return end
 
-    local gameLookup: {[string]: boolean} = {}
+    local gameNameSet: {[string]: boolean} = {}
     for _, gName in ipairs(Games) do
-        gameLookup[gName] = true
+        gameNameSet[gName] = true
     end
 
-    local gameSidebarFrames: {GuiObject} = {}
+    local jogosRow: GuiObject? = nil
+    local gameRows: {GuiObject} = {}
 
-    local function resolveDirectListItem(label: TextLabel): GuiObject?
-        local node: Instance? = label
-        local lastGui: GuiObject? = nil
+    local function findTabRow(label: TextLabel): GuiObject?
+        local curr: Instance? = label.Parent
+        while curr and curr ~= gui do
+            if curr:IsA("GuiObject") and curr.Parent then
+                local parent = curr.Parent
+                if parent:IsA("ScrollingFrame") or parent.Name:lower():find("scroll") or parent.Name:lower():find("tab") or parent.Name:lower():find("list") then
+                    return curr
+                end
+            end
+            curr = curr.Parent
+        end
+        if label.Parent and label.Parent:IsA("GuiObject") then
+            return label.Parent
+        end
+        return nil
+    end
 
-        while node and node ~= gui do
-            if node:IsA("GuiObject") then
-                local parent = node.Parent
-                if parent then
-                    local hasListLayout = false
-                    for _, sibling in ipairs(parent:GetChildren()) do
-                        if sibling:IsA("UIListLayout") then
-                            hasListLayout = true
-                            break
-                        end
-                    end
-                    if hasListLayout then
-                        return node
+    for _, desc in ipairs(gui:GetDescendants()) do
+        if desc:IsA("TextLabel") then
+            if desc.Text == "Jogos" and not jogosRow then
+                jogosRow = findTabRow(desc)
+            elseif gameNameSet[desc.Text] then
+                local row = findTabRow(desc)
+                if row and not table.find(gameRows, row) then
+                    table.insert(gameRows, row)
+                end
+            end
+        end
+    end
+
+    -- Fallback extra: qualquer linha cujo AbsolutePosition.Y fique abaixo de jogosRow dentro do mesmo container
+    if jogosRow and jogosRow.Parent then
+        local jogosY = jogosRow.AbsolutePosition.Y + jogosRow.AbsoluteSize.Y * 0.5
+        for _, child in ipairs(jogosRow.Parent:GetChildren()) do
+            if child:IsA("GuiObject") and child ~= jogosRow then
+                if child.AbsolutePosition.Y > jogosY and not table.find(gameRows, child) then
+                    table.insert(gameRows, child)
+                end
+            end
+        end
+    end
+
+    local savedSizes: {[GuiObject]: UDim2} = {}
+    for _, row in ipairs(gameRows) do
+        savedSizes[row] = row.Size
+    end
+
+    local function applyVisibilityState()
+        for _, row in ipairs(gameRows) do
+            if row and row.Parent then
+                row.Visible = gamesExpanded
+                if not gamesExpanded then
+                    row.Size = UDim2.new(savedSizes[row] and savedSizes[row].X.Scale or 1, savedSizes[row] and savedSizes[row].X.Offset or 0, 0, 0)
+                else
+                    if savedSizes[row] then
+                        row.Size = savedSizes[row]
                     end
                 end
-                lastGui = node
-            end
-            node = node.Parent
-        end
-
-        return lastGui
-    end
-
-    for _, obj in ipairs(gui:GetDescendants()) do
-        if obj:IsA("TextLabel") and gameLookup[obj.Text] then
-            local rowFrame = resolveDirectListItem(obj)
-            if rowFrame and not table.find(gameSidebarFrames, rowFrame) then
-                table.insert(gameSidebarFrames, rowFrame)
-            end
-        end
-    end
-
-    local function applyGameTabsState()
-        for _, frame in ipairs(gameSidebarFrames) do
-            if frame and frame.Parent and frame.Visible ~= gamesExpanded then
-                frame.Visible = gamesExpanded
             end
         end
         pcall(function()
@@ -507,7 +526,7 @@ task.spawn(function()
 
     toggleGamesTabs = function()
         gamesExpanded = not gamesExpanded
-        applyGameTabsState()
+        applyVisibilityState()
         if not gamesExpanded then
             task.defer(function()
                 pcall(function()
@@ -519,13 +538,18 @@ task.spawn(function()
         end
     end
 
-    applyGameTabsState()
+    applyVisibilityState()
 
     RunService.RenderStepped:Connect(function()
         if not gui or not gui.Parent then return end
-        for _, frame in ipairs(gameSidebarFrames) do
-            if frame and frame.Parent and frame.Visible ~= gamesExpanded then
-                frame.Visible = gamesExpanded
+        for _, row in ipairs(gameRows) do
+            if row and row.Parent then
+                if row.Visible ~= gamesExpanded then
+                    row.Visible = gamesExpanded
+                end
+                if not gamesExpanded and row.Size.Y.Offset ~= 0 then
+                    row.Size = UDim2.new(row.Size.X.Scale, row.Size.X.Offset, 0, 0)
+                end
             end
         end
     end)
