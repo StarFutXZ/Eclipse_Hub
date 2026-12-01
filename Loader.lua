@@ -189,7 +189,7 @@ local function executeScript(scriptName: string, url: string): (boolean, string?
 end
 
 -- ==========================================
--- 5. LOG (console apenas — aba removida)
+-- 5. LOG (console apenas)
 -- ==========================================
 local function log(msg: string)
     print(("[Eclipse %s] %s"):format(os.date("%H:%M:%S"), msg))
@@ -377,43 +377,7 @@ AutoExecSection:Dropdown({
 })
 
 -- ==========================================
--- 8. ABAS DOS JOGOS
--- ==========================================
-for _, gameName in ipairs(Games) do
-    local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
-    Tab:Paragraph({ Title = gameName .. " :: Scripts", Desc = "Selecione um script abaixo para injetar no jogo." })
-    
-    local scriptsForGame = GameScripts[gameName]
-    
-    if scriptsForGame and #scriptsForGame > 0 then
-        for _, scriptInfo in ipairs(scriptsForGame) do
-            local btn = Tab:Button({
-                Title = scriptInfo.name,
-                Desc = "○ parado (Clique para executar)",
-                Callback = function()
-                    task.spawn(function()
-                        local ok, err = executeScript(scriptInfo.name, scriptInfo.url)
-                        log(ok and ("OK: " .. scriptInfo.name) or ("ERRO: " .. tostring(err)))
-                        if btn then
-                            btn:SetDesc(ok and "● rodando" or "○ erro de execução")
-                        end
-                    end)
-                end,
-            })
-        end
-    else
-        Tab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
-    end
-end
-
--- Rodapé de créditos dentro de Configurações
-SettingsTab:Paragraph({ 
-    Title = "Sobre", 
-    Desc = "Join our discord: https://discord.gg/76tHHGBrfz\nMade by @By_Andryx on discord" 
-})
-
--- ==========================================
--- 9. SISTEMA DE KEYBIND (dentro de Configurações)
+-- 8. SISTEMA DE KEYBIND (dentro de Configurações)
 -- ==========================================
 local KeybindFile = "EclipseHub_Keybind.json"
 local currentToggleKey: Enum.KeyCode = Enum.KeyCode.Insert
@@ -529,6 +493,41 @@ task.spawn(function()
         end
     end
 end)
+
+-- ==========================================
+-- BARRA SEPARADORA (Configurações -> Jogos)
+-- ==========================================
+Window:Divider()
+
+-- ==========================================
+-- 9. ABAS DOS JOGOS
+-- ==========================================
+for _, gameName in ipairs(Games) do
+    local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
+    Tab:Paragraph({ Title = gameName .. " :: Scripts", Desc = "Selecione um script abaixo para injetar no jogo." })
+    
+    local scriptsForGame = GameScripts[gameName]
+    
+    if scriptsForGame and #scriptsForGame > 0 then
+        for _, scriptInfo in ipairs(scriptsForGame) do
+            local btn = Tab:Button({
+                Title = scriptInfo.name,
+                Desc = "○ parado (Clique para executar)",
+                Callback = function()
+                    task.spawn(function()
+                        local ok, err = executeScript(scriptInfo.name, scriptInfo.url)
+                        log(ok and ("OK: " .. scriptInfo.name) or ("ERRO: " .. tostring(err)))
+                        if btn then
+                            btn:SetDesc(ok and "● rodando" or "○ erro de execução")
+                        end
+                    end)
+                end,
+            })
+        end
+    else
+        Tab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
+    end
+end
 
 -- ==========================================
 -- 10. EXECUÇÃO DO AUTO EXECUTE AO ABRIR
