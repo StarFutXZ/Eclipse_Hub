@@ -1,5 +1,5 @@
 --!strict
--- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Search ]]
+-- [[ Eclipse Hub — Secure API + HWID System + Auto Execute + Favorites + Keybind + Sidebar Search ]]
 
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
@@ -146,6 +146,7 @@ local Window = WindUI:CreateWindow({
     Theme = "Dark",
     SideBarWidth = 200,
     HasOutline = true,
+    SearchBar = true, -- ATIVA A PESQUISA NATIVA NA LATERAL
     User = {
         Enabled = true,
         Name = player.DisplayName,
@@ -493,79 +494,6 @@ task.spawn(function()
         end
     end
 end)
-
--- ==========================================
--- 8.5. SISTEMA DE PESQUISA LIMPO (Aba extra)
--- ==========================================
-local SearchTab = Window:Tab({ Title = "Pesquisar", Icon = "search" })
-
--- Secção onde os resultados vão aparecer
-local searchResultsSection = SearchTab:Section({ Title = "Resultados" })
-local refreshSearchResults
-
--- Apenas a barra de pesquisa (limpa)
-SearchTab:Input({
-    Title = "O que procuras?",
-    Placeholder = "Digite o nome do jogo (ex: Blade Ball)...",
-    Callback = function(text)
-        if refreshSearchResults then
-            refreshSearchResults(text or "")
-        end
-    end
-})
-
-refreshSearchResults = function(query)
-    pcall(function() searchResultsSection:Destroy() end)
-    searchResultsSection = SearchTab:Section({ Title = "Resultados" })
-
-    local q = string.lower(query or "")
-    if q == "" then
-        searchResultsSection:Paragraph({ Title = "Aguardando pesquisa...", Desc = "Digite o nome do jogo na barra acima." })
-        return
-    end
-
-    local found = 0
-
-    for _, gameName in ipairs(Games) do
-        -- Verifica se o nome do JOGO corresponde à pesquisa
-        local gameMatches = string.find(string.lower(gameName), q, 1, true) ~= nil
-
-        if gameMatches then
-            found = found + 1
-            -- Mostra o nome do jogo que encontraste
-            searchResultsSection:Paragraph({ Title = "🎮 " .. gameName, Desc = "Scripts encontrados:" })
-
-            local scriptsForGame = GameScripts[gameName]
-            if scriptsForGame and #scriptsForGame > 0 then
-                for _, scriptInfo in ipairs(scriptsForGame) do
-                    searchResultsSection:Button({
-                        Title = scriptInfo.name,
-                        Desc = "Clique para executar",
-                        Callback = function()
-                            task.spawn(function()
-                                local ok, err = executeScript(scriptInfo.name, scriptInfo.url)
-                                log(ok and ("SEARCH OK: " .. scriptInfo.name) or ("SEARCH ERRO: " .. tostring(err)))
-                                if ok then
-                                    notify("Eclipse", "Executado: " .. scriptInfo.name)
-                                else
-                                    notify("Eclipse ERRO", tostring(err))
-                                end
-                            end)
-                        end,
-                    })
-                end
-            else
-                searchResultsSection:Paragraph({ Title = "Nenhum script", Desc = "Este jogo ainda não tem scripts." })
-            end
-        end
-    end
-
-    if found == 0 then
-        searchResultsSection:Paragraph({ Title = "Nenhum jogo encontrado", Desc = "Tenta escrever de forma diferente." })
-    end
-end
-
-refreshSearchResults("")
 
 -- ==========================================
 -- BARRA SEPARADORA (Configurações -> Jogos)
