@@ -242,7 +242,7 @@ end
 
 -- ==========================================
 -- 6. SISTEMA DE FAVORITOS (1ª ABA)
---    Favoritar: interruptor "Favorito" por baixo de cada script, na aba do jogo.
+--    Favoritar: estrela ★ no canto superior direito de cada script, na aba do jogo.
 --    Gerir: aba Favoritos (botões Executar / Remover).
 -- ==========================================
 local FavsFile = "EclipseHub_Favs.json"
@@ -275,7 +275,7 @@ end
 local FavTab = Window:Tab({ Title = "Favoritos", Icon = "star" })
 FavTab:Paragraph({
 	Title = "Como adicionar favoritos",
-	Desc = "Na aba de um jogo, clica na estrela ★ à direita do script. Fica amarela e o script aparece aqui.",
+	Desc = "Na aba de um jogo, clica na estrela ★ no canto superior direito do script. Fica amarela e o script aparece aqui.",
 })
 
 local FavStarRefresh = {} -- fKey -> função que repinta a estrela desse script (ver secção 9B)
@@ -323,7 +323,7 @@ refreshFavoritesUI = function()
 	if #keys == 0 then
 		favSection:Paragraph({
 			Title = "Vazio",
-			Desc = "Ainda não tens favoritos. Liga o interruptor Favorito num script, na aba do jogo.",
+			Desc = "Ainda não tens favoritos. Clica na estrela de um script, na aba do jogo.",
 		})
 		return
 	end
@@ -596,6 +596,8 @@ Window:Divider()
 
 -- ==========================================
 -- 9. ABAS DOS JOGOS
+--    Cada script é um cartão (Paragraph) com título, nome do jogo e botão Executar,
+--    igual ao da aba Favoritos (sem o botão Remover).
 -- ==========================================
 local GameTabs = {}
 for _, gameName in ipairs(Games) do
@@ -608,20 +610,30 @@ for _, gameName in ipairs(Games) do
 
 	if scriptsForGame and #scriptsForGame > 0 then
 		for _, scriptInfo in ipairs(scriptsForGame) do
-			local btn = Tab:Button({
+			local card
+			card = Tab:Paragraph({
 				Title = scriptInfo.name,
-				Desc = "○ parado (Clique para executar)",
-				Callback = function()
-					task.spawn(function()
-						local ok, err = executeScript(scriptInfo.name, scriptInfo.url)
-						log(ok and ("OK: " .. scriptInfo.name) or ("ERRO: " .. tostring(err)))
-						if btn then
-							btn:SetDesc(ok and "● rodando" or "○ erro de execução")
-						end
-					end)
-				end,
+				Desc = gameName,
+				Buttons = {
+					{
+						Title = "Executar",
+						Icon = "play",
+						Callback = function()
+							task.spawn(function()
+								local ok, err = executeScript(scriptInfo.name, scriptInfo.url)
+								log(ok and ("OK: " .. scriptInfo.name) or ("ERRO: " .. tostring(err)))
+								if card then
+									pcall(function()
+										card:SetDesc(
+											gameName .. (ok and "  ·  ● rodando" or "  ·  ○ " .. tostring(err))
+										)
+									end)
+								end
+							end)
+						end,
+					},
+				},
 			})
-
 		end
 	else
 		Tab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
@@ -629,7 +641,7 @@ for _, gameName in ipairs(Games) do
 end
 
 -- ==========================================
--- 9B. ESTRELAS DE FAVORITO (★ à direita de cada script, nas abas dos jogos)
+-- 9B. ESTRELAS DE FAVORITO (★ no canto superior direito de cada script, nas abas dos jogos)
 --
 -- Cada estrela é filha do PRÓPRIO cartão do script (dentro de um Frame
 -- transparente sem layout), por isso o Roblox move-a, recorta-a e esconde-a
@@ -763,6 +775,15 @@ task.spawn(function()
 		return
 	end
 
+	-- Geometria da estrela: canto superior direito do cartão, alinhada com o título.
+	-- Ajusta os 3 valores se precisares: tamanho (0.17), distância à direita (0.08), altura (0.13).
+	local function starGeom(cp: Vector2, cs: Vector2): (number, number, number)
+		local d = cs.Y * 0.17
+		local cx = cp.X + cs.X - cs.Y * 0.08 - d / 2
+		local cy = cp.Y + cs.Y * 0.13
+		return d, cx, cy
+	end
+
 	local function hasLayout(inst: Instance): boolean
 		for _, c in ipairs(inst:GetChildren()) do
 			if c:IsA("UIGridStyleLayout") then
@@ -823,9 +844,7 @@ task.spawn(function()
 			local cp = card.AbsolutePosition
 			local wp = wrap.AbsolutePosition
 
-			local d = cs.Y * 0.56 -- tamanho da estrela (pixels), igual ao que já tinhas aprovado
-			local cx = cp.X + cs.X - cs.Y * 1.0 -- à esquerda do ícone do botão
-			local cy = cp.Y + cs.Y * 0.5
+			local d, cx, cy = starGeom(cp, cs)
 
 			star.Size = UDim2.fromOffset(d / k, d / k)
 			star.Position = UDim2.fromOffset((cx - wp.X) / k, (cy - wp.Y) / k)
@@ -936,9 +955,7 @@ task.spawn(function()
 				return false, 0, 0, 0
 			end
 
-			local d = size.Y * 0.56
-			local cx = pos.X + size.X - size.Y * 1.0
-			local cy = pos.Y + size.Y * 0.5
+			local d, cx, cy = starGeom(pos, size)
 			local half = d / 2
 
 			local node: Instance? = card
