@@ -776,9 +776,9 @@ task.spawn(function()
 	end
 
 	-- Geometria da estrela: canto superior direito do cartão, alinhada com o título.
-	-- Ajusta os 3 valores se precisares: tamanho (0.17), distância à direita (0.08), altura (0.13).
+	-- Ajusta os 3 valores se precisares: tamanho (0.21), distância à direita (0.08), altura (0.13).
 	local function starGeom(cp: Vector2, cs: Vector2): (number, number, number)
-		local d = cs.Y * 0.17
+		local d = cs.Y * 0.21
 		local cx = cp.X + cs.X - cs.Y * 0.08 - d / 2
 		local cy = cp.Y + cs.Y * 0.13
 		return d, cx, cy
