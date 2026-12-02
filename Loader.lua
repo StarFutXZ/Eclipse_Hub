@@ -560,7 +560,8 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 		return
 	end
 
-	if input.KeyCode == currentToggleKey then
+	-- Não alterna o menu enquanto estiveres a escrever numa caixa de texto (ex.: pesquisa)
+	if input.KeyCode == currentToggleKey and not UserInputService:GetFocusedTextBox() then
 		toggleLoader()
 	end
 end)
@@ -618,244 +619,209 @@ for _, gameName in ipairs(Games) do
 end
 
 -- ==========================================
--- 10. BARRA DE PESQUISA DIRETA ABAIXO DE CONFIGURAÇÕES
+-- 10. PESQUISA NA SIDEBAR (filtra a lista de jogos)
+--
+-- Em vez de procurar um ScrollingFrame por texto, partimos dos frames que o
+-- próprio WindUI criou para as abas (Tab.UIElements.Main), descobrimos o
+-- contentor REAL da lista (ancestral comum entre "Configurações" e o 1º jogo)
+-- e só depois inserimos os nossos elementos nesse mesmo contentor.
 -- ==========================================
 task.spawn(function()
-	local gui: ScreenGui? = nil
-	for _ = 1, 30 do
-		gui = getLoaderGui()
+	task.wait(0.6) -- deixa o WindUI acabar de montar/animar a sidebar
+
+	-- 1) Âncora = botão da aba na sidebar
+	local function getAnchor(tab: any, title: string): GuiObject?
+		local ok, main = pcall(function()
+			return tab.UIElements.Main
+		end)
+		if ok and typeof(main) == "Instance" and main:IsA("GuiObject") then
+			return main
+		end
+		-- Plano B (frágil): procura o texto do título na GUI do WindUI
+		local gui = getLoaderGui()
 		if gui then
-			break
+			for _, d in ipairs(gui:GetDescendants()) do
+				if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text == title then
+					return d
+				end
+			end
 		end
-		task.wait(0.25)
+		return nil
 	end
-	if not gui then
-		warn("[Eclipse Hub Search] ScreenGui não encontrado.")
+
+	local firstGame = Games[1]
+	if not firstGame then
 		return
 	end
 
-	local sideScroll: ScrollingFrame? = nil
-	local settingsText: GuiObject? = nil
-
-	for _, desc in ipairs(gui:GetDescendants()) do
-		if desc:IsA("ScrollingFrame") then
-			local foundCfg: GuiObject? = nil
-			local foundGame = false
-			for _, sub in ipairs(desc:GetDescendants()) do
-				if sub:IsA("TextLabel") or sub:IsA("TextButton") then
-					local lower = string.lower(sub.Text)
-					if string.find(lower, "config", 1, true) then
-						foundCfg = sub
-					else
-						for _, gName in ipairs(Games) do
-							if string.find(lower, string.lower(gName), 1, true) then
-								foundGame = true
-								break
-							end
-						end
-					end
-				end
-			end
-			if foundCfg and foundGame then
-				sideScroll = desc
-				settingsText = foundCfg
-				break
-			end
-		end
-	end
-
-	if not sideScroll or not settingsText then
-		warn("[Eclipse Hub Search] Barra lateral com Configurações e jogos não encontrada.")
+	local settingsAnchor = getAnchor(SettingsTab, "Configurações")
+	local gameAnchor = getAnchor(GameTabs[firstGame], firstGame)
+	if not settingsAnchor or not gameAnchor then
+		warn("[Eclipse Search] Passo 1 falhou: não encontrei os botões das abas na sidebar.")
 		return
 	end
 
-	-- Garante que o UIListLayout ordena por LayoutOrder
-	local listLayout = sideScroll:FindFirstChildWhichIsA("UIListLayout", true)
-	if listLayout then
-		listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	-- 2) Contentor real da lista = ancestral comum mais próximo
+	local found: Instance? = settingsAnchor
+	while found and not gameAnchor:IsDescendantOf(found) do
+		found = found.Parent
+	end
+	local listLayout = found and found:FindFirstChildOfClass("UIListLayout")
+	if not found or not listLayout then
+		warn("[Eclipse Search] Passo 2 falhou: contentor da sidebar sem UIListLayout direto.")
+		return
+	end
+	local list: Instance = found
+
+	-- Dado qualquer descendente, devolve a "linha" (filho direto do contentor)
+	local function rowOf(inst: Instance): GuiObject?
+		local node: Instance? = inst
+		while node and node.Parent ~= list do
+			node = node.Parent
+		end
+		if node and node:IsA("GuiObject") then
+			return node
+		end
+		return nil
 	end
 
-	for _, oldName in ipairs({ "CustomSearchButton", "CustomSidebarSearch" }) do
-		for _, existing in ipairs(gui:GetDescendants()) do
-			if existing.Name == oldName then
-				existing:Destroy()
+	local settingsRow = rowOf(settingsAnchor)
+	if not settingsRow then
+		warn("[Eclipse Search] Passo 3 falhou: linha de Configurações não encontrada.")
+		return
+	end
+
+	local gameRows: { [string]: GuiObject } = {}
+	for _, gName in ipairs(Games) do
+		local a = getAnchor(GameTabs[gName], gName)
+		if a then
+			local r = rowOf(a)
+			if r and r ~= settingsRow then
+				gameRows[gName] = r
 			end
 		end
 	end
 
-	-- Mapeia filhos diretos de sideScroll para ordenar: Favoritos (10) -> Configurações (20) -> Pesquisar (30) -> SearchBox (40) -> Jogos (50+)
-	local gameEntries: { { name: string, guiObj: GuiObject } } = {}
-	local favObj: GuiObject? = nil
-	local cfgObj: GuiObject? = nil
-	local otherObjs: { GuiObject } = {}
-
-	for _, child in ipairs(sideScroll:GetChildren()) do
-		if child:IsA("GuiObject") and not child:IsA("UIListLayout") and not child:IsA("UIPadding") then
-			local matchedGame: string? = nil
-			local isFav = false
-			local isCfg = false
-
-			for _, lbl in ipairs(child:GetDescendants()) do
-				if lbl:IsA("TextLabel") or lbl:IsA("TextButton") then
-					local lowerText = string.lower(lbl.Text)
-					if string.find(lowerText, "favorit", 1, true) then
-						isFav = true
-						break
-					elseif string.find(lowerText, "config", 1, true) then
-						isCfg = true
-						break
-					else
-						for _, gName in ipairs(Games) do
-							local lowerGame = string.lower(gName)
-							if lowerText == lowerGame or string.find(lowerText, lowerGame, 1, true) then
-								matchedGame = gName
-								break
-							end
-						end
-						if matchedGame then
-							break
-						end
-					end
-				end
-			end
-
-			if isFav then
-				favObj = child
-			elseif isCfg then
-				cfgObj = child
-			elseif matchedGame then
-				table.insert(gameEntries, { name = matchedGame, guiObj = child })
-			else
-				table.insert(otherObjs, child)
+	-- Limpa restos de execuções/versões anteriores
+	local gui = list:FindFirstAncestorOfClass("ScreenGui")
+	if gui then
+		for _, d in ipairs(gui:GetDescendants()) do
+			if d.Name == "CustomSearchButton" or d.Name == "CustomSidebarSearch" then
+				d:Destroy()
 			end
 		end
 	end
 
-	if favObj then
-		favObj.LayoutOrder = 10
+	-- 3) Foto da ordem VISUAL atual (posição Y -> LayoutOrder -> ordem de criação)
+	local snapshot = {}
+	for i, child in ipairs(list:GetChildren()) do
+		if child:IsA("GuiObject") then
+			table.insert(snapshot, { obj = child, idx = i, y = child.AbsolutePosition.Y, lo = child.LayoutOrder })
+		end
 	end
-	if cfgObj then
-		cfgObj.LayoutOrder = 20
+	table.sort(snapshot, function(a, b)
+		if a.y ~= b.y then
+			return a.y < b.y
+		end
+		if a.lo ~= b.lo then
+			return a.lo < b.lo
+		end
+		return a.idx < b.idx
+	end)
+
+	-- 4) Elementos novos, com a mesma largura das linhas do WindUI
+	local w = settingsRow.Size.X
+	if w.Scale == 0 and w.Offset == 0 then
+		w = UDim.new(1, -7)
 	end
 
-	-- Botão "Pesquisar" diretamente abaixo de Configurações (LayoutOrder = 30)
 	local SearchButton = Instance.new("TextButton")
 	SearchButton.Name = "CustomSearchButton"
-	SearchButton.Size = UDim2.new(1, -12, 0, 32)
-	SearchButton.BackgroundColor3 = Color3.fromRGB(36, 36, 40)
-	SearchButton.BackgroundTransparency = 0.35
-	SearchButton.TextColor3 = Color3.fromRGB(240, 240, 245)
-	SearchButton.Text = "  🔍  Pesquisar"
+	SearchButton.Size = UDim2.new(w.Scale, w.Offset, 0, 34)
+	SearchButton.AutoButtonColor = false
+	SearchButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	SearchButton.BackgroundTransparency = 0.93
+	SearchButton.BorderSizePixel = 0
 	SearchButton.Font = Enum.Font.GothamMedium
+	SearchButton.Text = "🔍  Pesquisar"
+	SearchButton.TextColor3 = Color3.fromRGB(235, 235, 240)
 	SearchButton.TextSize = 13
 	SearchButton.TextXAlignment = Enum.TextXAlignment.Left
-	SearchButton.LayoutOrder = 30
-	SearchButton.Parent = sideScroll
+	SearchButton.Parent = list
 
+	local btnPad = Instance.new("UIPadding")
+	btnPad.PaddingLeft = UDim.new(0, 10)
+	btnPad.Parent = SearchButton
 	local btnCorner = Instance.new("UICorner")
-	btnCorner.CornerRadius = UDim.new(0, 6)
+	btnCorner.CornerRadius = UDim.new(0, 8)
 	btnCorner.Parent = SearchButton
 
-	-- Caixa de texto logo abaixo de Pesquisar (LayoutOrder = 40)
 	local SearchBox = Instance.new("TextBox")
 	SearchBox.Name = "CustomSidebarSearch"
-	SearchBox.Size = UDim2.new(1, -12, 0, 32)
-	SearchBox.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
-	SearchBox.BackgroundTransparency = 0.1
-	SearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+	SearchBox.Size = UDim2.new(w.Scale, w.Offset, 0, 34)
+	SearchBox.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+	SearchBox.BackgroundTransparency = 0.2
+	SearchBox.BorderSizePixel = 0
+	SearchBox.Font = Enum.Font.Gotham
 	SearchBox.PlaceholderText = "Pesquisar jogo..."
 	SearchBox.PlaceholderColor3 = Color3.fromRGB(145, 145, 155)
 	SearchBox.Text = ""
-	SearchBox.ClearTextOnFocus = false
-	SearchBox.Font = Enum.Font.Gotham
+	SearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 	SearchBox.TextSize = 13
 	SearchBox.TextXAlignment = Enum.TextXAlignment.Left
-	SearchBox.LayoutOrder = 40
+	SearchBox.ClearTextOnFocus = false
 	SearchBox.Visible = false
-	SearchBox.Parent = sideScroll
+	SearchBox.Parent = list
 
-	local boxPadding = Instance.new("UIPadding")
-	boxPadding.PaddingLeft = UDim.new(0, 10)
-	boxPadding.PaddingRight = UDim.new(0, 8)
-	boxPadding.Parent = SearchBox
-
+	local boxPad = Instance.new("UIPadding")
+	boxPad.PaddingLeft = UDim.new(0, 10)
+	boxPad.PaddingRight = UDim.new(0, 8)
+	boxPad.Parent = SearchBox
 	local boxCorner = Instance.new("UICorner")
-	boxCorner.CornerRadius = UDim.new(0, 6)
+	boxCorner.CornerRadius = UDim.new(0, 8)
 	boxCorner.Parent = SearchBox
+	local boxStroke = Instance.new("UIStroke")
+	boxStroke.Color = Color3.fromRGB(255, 255, 255)
+	boxStroke.Transparency = 0.88
+	boxStroke.Parent = SearchBox
 
-	local nextGameOrder = 50
-	for _, obj in ipairs(otherObjs) do
-		obj.LayoutOrder = nextGameOrder
-		nextGameOrder += 10
-	end
-	for _, entry in ipairs(gameEntries) do
-		entry.guiObj.LayoutOrder = nextGameOrder
-		nextGameOrder += 10
-	end
-
-	local function collectGameEntries()
-		local entries: { { name: string, guiObj: GuiObject } } = {}
-		for _, child in ipairs(sideScroll:GetChildren()) do
-			if child:IsA("GuiObject") and child ~= SearchButton and child ~= SearchBox and child ~= favObj and child ~= cfgObj then
-				local matchedGame: string? = nil
-				for _, lbl in ipairs(child:GetDescendants()) do
-					if lbl:IsA("TextLabel") or lbl:IsA("TextButton") then
-						local lowerText = string.lower(lbl.Text)
-						for _, gName in ipairs(Games) do
-							local lowerGame = string.lower(gName)
-							if lowerText == lowerGame or string.find(lowerText, lowerGame, 1, true) then
-								matchedGame = gName
-								break
-							end
-						end
-						if matchedGame then
-							break
-						end
-					end
-				end
-				if matchedGame then
-					table.insert(entries, { name = matchedGame, guiObj = child })
-				end
-			end
-		end
-		return entries
-	end
-
-	gameEntries = collectGameEntries()
-
-	local function applyGameFilter(rawQuery: string)
-		local query = string.lower(string.gsub(rawQuery, "^%s*(.-)%s*$", "%1"))
-		for _, entry in ipairs(gameEntries) do
-			if query == "" or string.find(string.lower(entry.name), query, 1, true) then
-				entry.guiObj.Visible = true
-			else
-				entry.guiObj.Visible = false
-			end
+	-- 5) Renumera TUDO por ordem visual e mete Pesquisar + caixa logo a seguir a Configurações
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	local order = 0
+	for _, s in ipairs(snapshot) do
+		order += 10
+		s.obj.LayoutOrder = order
+		if s.obj == settingsRow then
+			SearchButton.LayoutOrder = order + 1
+			SearchBox.LayoutOrder = order + 2
 		end
 	end
 
-	sideScroll.ChildAdded:Connect(function()
-		task.wait(0.05)
-		gameEntries = collectGameEntries()
-		if SearchBox.Visible and SearchBox.Text ~= "" then
-			applyGameFilter(SearchBox.Text)
+	-- 6) Filtro em tempo real (só mexe nas linhas dos jogos; Favoritos/Configurações ficam intactos)
+	local function applyFilter(raw: string)
+		local q = string.lower((string.gsub(raw, "^%s*(.-)%s*$", "%1")))
+		for gName, row in pairs(gameRows) do
+			row.Visible = (q == "") or (string.find(string.lower(gName), q, 1, true) ~= nil)
 		end
-	end)
+	end
 
 	SearchButton.MouseButton1Click:Connect(function()
 		SearchBox.Visible = not SearchBox.Visible
 		if SearchBox.Visible then
-			SearchBox:CaptureFocus()
-			applyGameFilter(SearchBox.Text)
+			task.defer(function()
+				SearchBox:CaptureFocus()
+			end)
 		else
 			SearchBox.Text = ""
-			applyGameFilter("")
+			applyFilter("")
 		end
 	end)
 
 	SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
-		applyGameFilter(SearchBox.Text)
+		applyFilter(SearchBox.Text)
 	end)
+
+	log("Pesquisa da sidebar pronta.")
 end)
 
 -- ==========================================
