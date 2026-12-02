@@ -6,26 +6,84 @@ local UserInputService = game:GetService("UserInputService")
 local player = game.Players.LocalPlayer
 
 -- ==========================================
--- NOTIFICAÇÕES PRÓPRIAS (canto superior direito, compactas, estilo do loader)
--- Largura automática (só ocupa o espaço do texto). Máximo de 3 no ecrã:
--- quando aparece uma nova, a mais antiga sai. Toca numa notificação para a fechar.
+-- NOTIFICAÇÕES PRÓPRIAS (canto superior direito, estilo do loader)
+-- Usam os MESMOS ícones (Lucide) do WindUI, num selo arredondado com a cor do tipo.
+-- Barrinha de tempo no fundo. Máximo de 3 no ecrã. Toca numa notificação para a fechar.
 -- ==========================================
 local TweenSvc = game:GetService("TweenService")
 local NOTIF_MAX_TEXT_W = 190 -- largura máxima do texto (pixels) antes de quebrar linha
+local NOTIF_MIN_W = 150 -- largura mínima do cartão
 local NOTIF_MARGIN = 8 -- distância à borda direita/superior
 local NOTIF_TIME = 3.5 -- segundos no ecrã
 local NOTIF_MAX = 3 -- máximo de notificações ao mesmo tempo
+
+-- WindUI é carregado já aqui só para ir buscar os ícones (a janela usa a mesma instância)
+local WindUILib: any = nil
+do
+	local okLib, lib = pcall(function()
+		return loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+	end)
+	if okLib and lib then
+		WindUILib = lib
+	end
+end
 
 local notifHolder: Frame? = nil
 local notifCounter = 0
 local activeNotifs: { Frame } = {}
 
-local NOTIF_STYLES = {
-	star = { glyph = "★", color = Color3.fromRGB(255, 200, 40) },
-	["trash-2"] = { glyph = "×", color = Color3.fromRGB(235, 95, 95) },
+-- tipo -> ícones Lucide (tenta por ordem) + símbolo de reserva + cor
+local NOTIF_KINDS = {
+	default = { icons = { "moon" }, glyph = "•", color = Color3.fromRGB(225, 225, 240) },
+	star = { icons = { "star" }, glyph = "★", color = Color3.fromRGB(255, 200, 40) },
+	["trash-2"] = { icons = { "trash-2" }, glyph = "×", color = Color3.fromRGB(235, 95, 95) },
+	error = {
+		icons = { "triangle-alert", "alert-triangle", "circle-alert", "alert-circle" },
+		glyph = "!",
+		color = Color3.fromRGB(235, 95, 95),
+	},
 }
-local NOTIF_DEFAULT = { glyph = "i", color = Color3.fromRGB(225, 225, 235) }
-local NOTIF_ERROR = { glyph = "!", color = Color3.fromRGB(235, 95, 95) }
+
+-- Põe um ícone Lucide do WindUI num ImageLabel. Devolve true se funcionou.
+local function applyLucide(img: ImageLabel, names: { string }): boolean
+	if not WindUILib then
+		return false
+	end
+	for _, name in ipairs(names) do
+		local ok = pcall(function()
+			local ic = WindUILib.Creator.Icon(name)
+			if type(ic) == "string" then
+				img.Image = ic
+			elseif type(ic) == "table" then
+				if type(ic[1]) == "string" and type(ic[2]) == "table" then
+					img.Image = ic[1]
+					img.ImageRectSize = ic[2].ImageRectSize
+					img.ImageRectPosition = ic[2].ImageRectPosition
+				elseif ic.Image then
+					img.Image = ic.Image
+					if ic.ImageRectSize then
+						img.ImageRectSize = ic.ImageRectSize
+						img.ImageRectPosition = ic.ImageRectPosition
+					end
+				else
+					error("formato de ícone desconhecido")
+				end
+			else
+				error("ícone inexistente")
+			end
+			if img.Image == "" then
+				error("ícone vazio")
+			end
+		end)
+		if ok then
+			return true
+		end
+		img.Image = ""
+		img.ImageRectSize = Vector2.zero
+		img.ImageRectPosition = Vector2.zero
+	end
+	return false
+end
 
 local function getNotifHolder(): Frame
 	if notifHolder and notifHolder.Parent then
@@ -50,14 +108,14 @@ local function getNotifHolder(): Frame
 	holder.Name = "Holder"
 	holder.AnchorPoint = Vector2.new(1, 0)
 	holder.Position = UDim2.new(1, -NOTIF_MARGIN, 0, NOTIF_MARGIN)
-	holder.Size = UDim2.fromOffset(NOTIF_MAX_TEXT_W + 70, 0)
+	holder.Size = UDim2.fromOffset(NOTIF_MAX_TEXT_W + 80, 0)
 	holder.AutomaticSize = Enum.AutomaticSize.Y
 	holder.BackgroundTransparency = 1
 	holder.BorderSizePixel = 0
 	holder.Parent = gui
 
 	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 5)
+	layout.Padding = UDim.new(0, 6)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 	layout.Parent = holder
@@ -76,7 +134,7 @@ local function dismissNotif(wrapper: Frame, card: GuiObject)
 	local tw = TweenSvc:Create(
 		card,
 		TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-		{ Position = UDim2.new(1, 280, 0, 0) }
+		{ Position = UDim2.new(1, 300, 0, 0) }
 	)
 	tw.Completed:Connect(function()
 		wrapper:Destroy()
@@ -88,10 +146,11 @@ local function notify(title, text, icon)
 	local ok = pcall(function()
 		local holder = getNotifHolder()
 
-		local style = NOTIF_STYLES[icon or ""] or NOTIF_DEFAULT
+		local kind = NOTIF_KINDS[icon or ""] or NOTIF_KINDS.default
 		if string.find(tostring(title), "ERRO") then
-			style = NOTIF_ERROR
+			kind = NOTIF_KINDS.error
 		end
+		local accent: Color3 = kind.color
 
 		-- no máximo 3: a mais antiga sai para dar lugar à nova
 		while #activeNotifs >= NOTIF_MAX do
@@ -107,7 +166,6 @@ local function notify(title, text, icon)
 
 		notifCounter += 1
 
-		-- wrapper ocupa a largura do holder; o cartão fica colado à direita
 		local wrapper = Instance.new("Frame")
 		wrapper.Name = "Notif"
 		wrapper.BackgroundTransparency = 1
@@ -122,62 +180,100 @@ local function notify(title, text, icon)
 		card.AutoButtonColor = false
 		card.Text = ""
 		card.AnchorPoint = Vector2.new(1, 0)
-		card.Position = UDim2.new(1, 280, 0, 0)
+		card.Position = UDim2.new(1, 300, 0, 0)
 		card.Size = UDim2.fromOffset(0, 0)
 		card.AutomaticSize = Enum.AutomaticSize.XY
-		card.BackgroundColor3 = Color3.fromRGB(24, 24, 27)
-		card.BackgroundTransparency = 0.06
+		card.BackgroundColor3 = Color3.fromRGB(26, 26, 30)
+		card.BackgroundTransparency = 0.05
 		card.BorderSizePixel = 0
 		card.Parent = wrapper
 
 		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 12)
+		corner.CornerRadius = UDim.new(0, 14)
 		corner.Parent = card
 
 		local stroke = Instance.new("UIStroke")
 		stroke.Color = Color3.fromRGB(255, 255, 255)
-		stroke.Transparency = 0.92
+		stroke.Transparency = 0.9
 		stroke.Thickness = 1
 		stroke.Parent = card
 
+		local minSize = Instance.new("UISizeConstraint")
+		minSize.MinSize = Vector2.new(NOTIF_MIN_W, 0)
+		minSize.Parent = card
+
 		local pad = Instance.new("UIPadding")
-		pad.PaddingTop = UDim.new(0, 7)
-		pad.PaddingBottom = UDim.new(0, 7)
-		pad.PaddingLeft = UDim.new(0, 8)
-		pad.PaddingRight = UDim.new(0, 12)
+		pad.PaddingTop = UDim.new(0, 9)
+		pad.PaddingBottom = UDim.new(0, 9)
+		pad.PaddingLeft = UDim.new(0, 9)
+		pad.PaddingRight = UDim.new(0, 14)
 		pad.Parent = card
 
-		local row = Instance.new("UIListLayout")
-		row.FillDirection = Enum.FillDirection.Horizontal
-		row.VerticalAlignment = Enum.VerticalAlignment.Center
-		row.Padding = UDim.new(0, 8)
-		row.SortOrder = Enum.SortOrder.LayoutOrder
+		local cardList = Instance.new("UIListLayout")
+		cardList.Padding = UDim.new(0, 0)
+		cardList.SortOrder = Enum.SortOrder.LayoutOrder
+		cardList.Parent = card
+
+		-- linha: selo do ícone + texto
+		local row = Instance.new("Frame")
+		row.Name = "Row"
+		row.BackgroundTransparency = 1
+		row.BorderSizePixel = 0
+		row.Size = UDim2.fromOffset(0, 0)
+		row.AutomaticSize = Enum.AutomaticSize.XY
+		row.LayoutOrder = 1
 		row.Parent = card
 
-		-- ícone circular (tinta suave + símbolo)
+		local rowList = Instance.new("UIListLayout")
+		rowList.FillDirection = Enum.FillDirection.Horizontal
+		rowList.VerticalAlignment = Enum.VerticalAlignment.Center
+		rowList.Padding = UDim.new(0, 10)
+		rowList.SortOrder = Enum.SortOrder.LayoutOrder
+		rowList.Parent = row
+
+		-- selo arredondado com tinta suave + contorno na cor do tipo
 		local badge = Instance.new("Frame")
 		badge.Name = "Badge"
-		badge.Size = UDim2.fromOffset(22, 22)
-		badge.BackgroundColor3 = style.color
-		badge.BackgroundTransparency = 0.86
+		badge.Size = UDim2.fromOffset(30, 30)
+		badge.BackgroundColor3 = accent
+		badge.BackgroundTransparency = 0.88
 		badge.BorderSizePixel = 0
 		badge.LayoutOrder = 1
-		badge.Parent = card
+		badge.Parent = row
 
 		local badgeCorner = Instance.new("UICorner")
-		badgeCorner.CornerRadius = UDim.new(1, 0)
+		badgeCorner.CornerRadius = UDim.new(0, 10)
 		badgeCorner.Parent = badge
 
-		local glyph = Instance.new("TextLabel")
-		glyph.BackgroundTransparency = 1
-		glyph.Size = UDim2.fromScale(1, 1)
-		glyph.Font = Enum.Font.GothamBold
-		glyph.TextSize = 13
-		glyph.Text = style.glyph
-		glyph.TextColor3 = style.color
-		glyph.Parent = badge
+		local badgeStroke = Instance.new("UIStroke")
+		badgeStroke.Color = accent
+		badgeStroke.Transparency = 0.7
+		badgeStroke.Thickness = 1
+		badgeStroke.Parent = badge
 
-		-- coluna de texto (largura automática, com limite)
+		local iconImg = Instance.new("ImageLabel")
+		iconImg.Name = "Icon"
+		iconImg.BackgroundTransparency = 1
+		iconImg.AnchorPoint = Vector2.new(0.5, 0.5)
+		iconImg.Position = UDim2.fromScale(0.5, 0.5)
+		iconImg.Size = UDim2.fromOffset(16, 16)
+		iconImg.ImageColor3 = accent
+		iconImg.Parent = badge
+
+		if not applyLucide(iconImg, kind.icons) then
+			-- reserva: símbolo de texto, caso os ícones do WindUI não estejam disponíveis
+			iconImg:Destroy()
+			local glyph = Instance.new("TextLabel")
+			glyph.BackgroundTransparency = 1
+			glyph.Size = UDim2.fromScale(1, 1)
+			glyph.Font = Enum.Font.GothamBold
+			glyph.TextSize = 15
+			glyph.Text = kind.glyph
+			glyph.TextColor3 = accent
+			glyph.Parent = badge
+		end
+
+		-- coluna de texto
 		local col = Instance.new("Frame")
 		col.Name = "Text"
 		col.BackgroundTransparency = 1
@@ -185,7 +281,7 @@ local function notify(title, text, icon)
 		col.Size = UDim2.fromOffset(0, 0)
 		col.AutomaticSize = Enum.AutomaticSize.XY
 		col.LayoutOrder = 2
-		col.Parent = card
+		col.Parent = row
 
 		local colList = Instance.new("UIListLayout")
 		colList.Padding = UDim.new(0, 1)
@@ -212,10 +308,37 @@ local function notify(title, text, icon)
 			return l
 		end
 
-		makeLabel(tostring(title), Enum.Font.GothamBold, 12, Color3.fromRGB(255, 255, 255), 1)
+		makeLabel(tostring(title), Enum.Font.GothamBold, 13, Color3.fromRGB(255, 255, 255), 1)
 		if text and text ~= "" then
-			makeLabel(tostring(text), Enum.Font.Gotham, 11, Color3.fromRGB(165, 165, 178), 2)
+			makeLabel(tostring(text), Enum.Font.Gotham, 12, Color3.fromRGB(165, 165, 178), 2)
 		end
+
+		-- barrinha de tempo no fundo (encolhe até desaparecer)
+		local spacer = Instance.new("Frame")
+		spacer.BackgroundTransparency = 1
+		spacer.BorderSizePixel = 0
+		spacer.Size = UDim2.fromOffset(0, 8)
+		spacer.LayoutOrder = 2
+		spacer.Parent = card
+
+		local barHolder = Instance.new("Frame")
+		barHolder.BackgroundTransparency = 1
+		barHolder.BorderSizePixel = 0
+		barHolder.Size = UDim2.fromOffset(0, 2)
+		barHolder.LayoutOrder = 3
+		barHolder.Parent = card
+
+		local bar = Instance.new("Frame")
+		bar.Name = "TimeBar"
+		bar.BackgroundColor3 = accent
+		bar.BackgroundTransparency = 0.3
+		bar.BorderSizePixel = 0
+		bar.Size = UDim2.fromOffset(0, 2)
+		bar.Parent = barHolder
+
+		local barCorner = Instance.new("UICorner")
+		barCorner.CornerRadius = UDim.new(1, 0)
+		barCorner.Parent = bar
 
 		table.insert(activeNotifs, wrapper)
 
@@ -228,6 +351,19 @@ local function notify(title, text, icon)
 			TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
 			{ Position = UDim2.new(1, 0, 0, 0) }
 		):Play()
+
+		-- quando o cartão já tem tamanho: a barra ocupa a largura da linha e encolhe
+		task.spawn(function()
+			task.wait(0.05)
+			if not bar.Parent then
+				return
+			end
+			local w = math.max(row.AbsoluteSize.X, NOTIF_MIN_W - 23)
+			bar.Size = UDim2.fromOffset(w, 2)
+			TweenSvc:Create(bar, TweenInfo.new(NOTIF_TIME, Enum.EasingStyle.Linear), {
+				Size = UDim2.fromOffset(0, 2),
+			}):Play()
+		end)
 
 		task.delay(NOTIF_TIME, function()
 			if wrapper.Parent then
@@ -384,7 +520,7 @@ end
 -- ==========================================
 -- 3. WINDUI LOADER
 -- ==========================================
-local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+local WindUI = WindUILib or loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 if not WindUI then
 	return warn("[Eclipse Hub] WindUI falhou.")
 end
