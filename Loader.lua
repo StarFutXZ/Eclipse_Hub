@@ -633,9 +633,10 @@ end
 --
 -- O WindUI não deixa meter um 2º botão dentro do cartão de um Button, e mexer
 -- nos frames internos dele estraga o layout. Por isso as estrelas vivem num
--- ScreenGui próprio, POR CIMA da janela, e seguem a posição de cada cartão
--- (AbsolutePosition/AbsoluteSize) a cada frame. Escondem-se sozinhas quando o
--- cartão não está visível (outra aba, scroll, janela fechada).
+-- Frame próprio, POR CIMA da janela mas DENTRO do mesmo ScreenGui do WindUI
+-- (assim o inset da barra do Roblox e a escala são os mesmos), e seguem a
+-- posição de cada cartão a cada frame. Escondem-se sozinhas quando o cartão
+-- não está visível (outra aba, scroll, janela fechada).
 -- ==========================================
 task.spawn(function()
 	task.wait(0.8) -- deixa o WindUI acabar de montar as abas
@@ -762,26 +763,33 @@ task.spawn(function()
 		return
 	end
 
-	-- ScreenGui próprio, por cima do WindUI e com as mesmas definições de inset
-	local host = windGui.Parent
-	if host then
-		for _, old in ipairs(host:GetChildren()) do
-			if old.Name == "EclipseStars" then
-				old:Destroy()
-			end
+	-- Contentor das estrelas DENTRO do ScreenGui do WindUI
+	for _, old in ipairs(windGui:GetChildren()) do
+		if old.Name == "EclipseStars" then
+			old:Destroy()
 		end
 	end
 
-	local overlay = Instance.new("ScreenGui")
+	local overlay = Instance.new("Frame")
 	overlay.Name = "EclipseStars"
-	overlay.ResetOnSpawn = false
-	overlay.DisplayOrder = windGui.DisplayOrder + 1
-	overlay.IgnoreGuiInset = windGui.IgnoreGuiInset
-	overlay.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	pcall(function()
-		overlay.ScreenInsets = windGui.ScreenInsets
-	end)
-	overlay.Parent = host
+	overlay.BackgroundTransparency = 1
+	overlay.BorderSizePixel = 0
+	overlay.Active = false
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.ZIndex = 9999
+	overlay.Parent = windGui
+
+	-- Sonda 100x100 na origem local: dá a origem e a escala reais do ScreenGui
+	-- (cobre qualquer inset/UIScale) para converter posições absolutas em locais.
+	local probe = Instance.new("Frame")
+	probe.Name = "Probe"
+	probe.BackgroundTransparency = 1
+	probe.BorderSizePixel = 0
+	probe.Active = false
+	probe.Position = UDim2.fromOffset(0, 0)
+	probe.Size = UDim2.fromOffset(100, 100)
+	probe.ZIndex = 9999
+	probe.Parent = overlay
 
 	local stars = {}
 	for _, e in ipairs(entries) do
@@ -797,7 +805,7 @@ task.spawn(function()
 		star.Text = "★"
 		star.TextScaled = true
 		star.TextColor3 = (favoritesData[fKey] ~= nil) and STAR_ON or STAR_OFF
-		star.ZIndex = 10
+		star.ZIndex = 10000
 		star.Visible = false
 		star.Parent = overlay
 
@@ -823,7 +831,7 @@ task.spawn(function()
 			return
 		end
 
-		local d = size.Y * 0.5 -- tamanho da estrela
+		local d = size.Y * 0.56 -- tamanho da estrela (em pixels absolutos)
 		local cx = pos.X + size.X - size.Y * 1.0 -- à esquerda do ícone do botão
 		local cy = pos.Y + size.Y * 0.5
 		local half = d / 2
@@ -850,8 +858,16 @@ task.spawn(function()
 			return
 		end
 
-		star.Size = UDim2.fromOffset(d, d)
-		star.Position = UDim2.fromOffset(cx, cy)
+		-- absoluto -> local do ScreenGui
+		local o = probe.AbsolutePosition
+		local k = probe.AbsoluteSize.X / 100
+		if k <= 0 then
+			star.Visible = false
+			return
+		end
+
+		star.Size = UDim2.fromOffset(d / k, d / k)
+		star.Position = UDim2.fromOffset((cx - o.X) / k, (cy - o.Y) / k)
 		star.Visible = true
 	end
 
