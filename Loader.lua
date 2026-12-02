@@ -279,7 +279,7 @@ FavTab:Paragraph({
 })
 
 local FavStarRefresh = {} -- fKey -> função que repinta a estrela desse script (ver secção 9B)
-local favSection = nil
+local favElements = {} -- cartões da lista de favoritos (sempre visíveis, sem secção recolhível)
 local refreshFavoritesUI: () -> () = function() end
 
 -- Idempotente: define o estado pedido; se já for esse, não faz nada.
@@ -306,13 +306,16 @@ local function setFavorite(gameName, scriptName, url, state)
 end
 
 refreshFavoritesUI = function()
-	if favSection then
+	for _, el in ipairs(favElements) do
 		pcall(function()
-			favSection:Destroy()
+			el:Destroy()
 		end)
 	end
+	favElements = {}
 
-	favSection = FavTab:Section({ Title = "Meus Favoritos" })
+	local function addFav(cfg)
+		table.insert(favElements, FavTab:Paragraph(cfg))
+	end
 
 	local keys = {}
 	for k in pairs(favoritesData) do
@@ -320,17 +323,22 @@ refreshFavoritesUI = function()
 	end
 	table.sort(keys)
 
+	addFav({
+		Title = "Meus Favoritos",
+		Desc = (#keys == 0) and "Ainda não tens favoritos." or (#keys .. ((#keys == 1) and " script" or " scripts")),
+	})
+
 	if #keys == 0 then
-		favSection:Paragraph({
+		addFav({
 			Title = "Vazio",
-			Desc = "Ainda não tens favoritos. Clica na estrela de um script, na aba do jogo.",
+			Desc = "Clica na estrela de um script, na aba do jogo.",
 		})
 		return
 	end
 
 	for _, k in ipairs(keys) do
 		local fdata = favoritesData[k]
-		favSection:Paragraph({
+		addFav({
 			Title = fdata.name,
 			Desc = fdata.game,
 			Buttons = {
