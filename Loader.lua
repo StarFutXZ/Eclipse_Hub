@@ -242,6 +242,8 @@ end
 
 -- ==========================================
 -- 6. SISTEMA DE FAVORITOS (1ª ABA)
+--    Favoritar: interruptor "Favorito" por baixo de cada script, na aba do jogo.
+--    Gerir: aba Favoritos (botões Executar / Remover).
 -- ==========================================
 local FavsFile = "EclipseHub_Favs.json"
 local favoritesData = {}
@@ -266,33 +268,40 @@ local function saveFavorites()
 	end
 end
 
-local function getFavKey(game, script)
-	return game .. "|" .. script
+local function getFavKey(gameName, scriptName)
+	return gameName .. "|" .. scriptName
 end
 
 local FavTab = Window:Tab({ Title = "Favoritos", Icon = "star" })
 FavTab:Paragraph({
-	Title = "Gerenciar Favoritos",
-	Desc = "Selecione um script no menu abaixo para adicionar ou remover dos favoritos.",
+	Title = "Como adicionar favoritos",
+	Desc = "Abre a aba de um jogo e liga o interruptor Favorito por baixo do script. Ele aparece aqui.",
 })
 
-local allScriptsOptions = { "None" }
-local scriptDataMap = {}
+local FavToggles = {} -- fKey -> interruptor da aba do jogo (para sincronizar ao remover aqui)
+local favSection = nil
+local refreshFavoritesUI: () -> () = function() end
 
-for _, gameName in ipairs(Games) do
-	local scriptsForGame = GameScripts[gameName]
-	if scriptsForGame and #scriptsForGame > 0 then
-		for _, scriptInfo in ipairs(scriptsForGame) do
-			local displayStr = scriptInfo.name .. " (" .. gameName .. ")"
-			table.insert(allScriptsOptions, displayStr)
-			scriptDataMap[displayStr] = { game = gameName, name = scriptInfo.name, url = scriptInfo.url }
-		end
+-- Idempotente: define o estado pedido; se já for esse, não faz nada.
+local function setFavorite(gameName, scriptName, url, state)
+	local fKey = getFavKey(gameName, scriptName)
+	local isFav = favoritesData[fKey] ~= nil
+	if state == isFav then
+		return
 	end
+
+	if state then
+		favoritesData[fKey] = { game = gameName, name = scriptName, url = url }
+		notify("Eclipse", "Adicionado aos Favoritos: " .. scriptName)
+	else
+		favoritesData[fKey] = nil
+		notify("Eclipse", "Removido dos Favoritos: " .. scriptName)
+	end
+	saveFavorites()
+	refreshFavoritesUI()
 end
 
-local favSection = nil
-
-local function refreshFavoritesUI()
+refreshFavoritesUI = function()
 	if favSection then
 		pcall(function()
 			favSection:Destroy()
@@ -301,52 +310,55 @@ local function refreshFavoritesUI()
 
 	favSection = FavTab:Section({ Title = "Meus Favoritos" })
 
-	local count = 0
-	for _, fdata in pairs(favoritesData) do
-		count = count + 1
-		favSection:Button({
-			Title = fdata.name .. " (" .. fdata.game .. ")",
-			Desc = "Clique para executar.",
-			Callback = function()
-				task.spawn(function()
-					local ok, err = executeScript(fdata.name, fdata.url)
-					log(ok and ("FAV OK: " .. fdata.name) or ("FAV ERRO: " .. tostring(err)))
-				end)
-			end,
+	local keys = {}
+	for k in pairs(favoritesData) do
+		table.insert(keys, k)
+	end
+	table.sort(keys)
+
+	if #keys == 0 then
+		favSection:Paragraph({
+			Title = "Vazio",
+			Desc = "Ainda não tens favoritos. Liga o interruptor Favorito num script, na aba do jogo.",
+		})
+		return
+	end
+
+	for _, k in ipairs(keys) do
+		local fdata = favoritesData[k]
+		favSection:Paragraph({
+			Title = fdata.name,
+			Desc = fdata.game,
+			Buttons = {
+				{
+					Title = "Executar",
+					Icon = "play",
+					Callback = function()
+						task.spawn(function()
+							local ok, err = executeScript(fdata.name, fdata.url)
+							log(ok and ("FAV OK: " .. fdata.name) or ("FAV ERRO: " .. tostring(err)))
+						end)
+					end,
+				},
+				{
+					Title = "Remover",
+					Icon = "trash-2",
+					Variant = "Secondary",
+					Callback = function()
+						-- desliga também o interruptor na aba do jogo
+						local t = FavToggles[k]
+						if t then
+							pcall(function()
+								t:Set(false)
+							end)
+						end
+						setFavorite(fdata.game, fdata.name, fdata.url, false)
+					end,
+				},
+			},
 		})
 	end
-
-	if count == 0 then
-		favSection:Paragraph({ Title = "Vazio", Desc = "Você ainda não adicionou nenhum script aos favoritos." })
-	end
 end
-
-FavTab:Dropdown({
-	Title = "Adicionar / Remover",
-	Desc = "Selecionar um script aqui irá alternar o status de favorito.",
-	Values = allScriptsOptions,
-	Value = "None",
-	Callback = function(option)
-		if option == "None" then
-			return
-		end
-		local data = scriptDataMap[option]
-		if not data then
-			return
-		end
-
-		local fKey = getFavKey(data.game, data.name)
-		if favoritesData[fKey] then
-			favoritesData[fKey] = nil
-			notify("Eclipse", "Removido dos Favoritos: " .. data.name)
-		else
-			favoritesData[fKey] = { game = data.game, name = data.name, url = data.url }
-			notify("Eclipse", "Adicionado aos Favoritos: " .. data.name)
-		end
-		saveFavorites()
-		refreshFavoritesUI()
-	end,
-})
 
 refreshFavoritesUI()
 
@@ -610,6 +622,20 @@ for _, gameName in ipairs(Games) do
 							btn:SetDesc(ok and "● rodando" or "○ erro de execução")
 						end
 					end)
+				end,
+			})
+
+			-- Interruptor de favorito logo por baixo do script
+			local fKey = getFavKey(gameName, scriptInfo.name)
+			local isFav = favoritesData[fKey] ~= nil
+			FavToggles[fKey] = Tab:Toggle({
+				Title = "Favorito",
+				Desc = "Mostrar " .. scriptInfo.name .. " na aba Favoritos",
+				Icon = "star",
+				Value = isFav,
+				Default = isFav,
+				Callback = function(state)
+					setFavorite(gameName, scriptInfo.name, scriptInfo.url, state)
 				end,
 			})
 		end
