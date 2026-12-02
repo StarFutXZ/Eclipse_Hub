@@ -585,6 +585,7 @@ local Window = WindUI:CreateWindow({
 	User = {
 		Enabled = true,
 		Name = player.DisplayName,
+		Desc = "@" .. player.Name,
 		Icon = "rbxthumb://type=AvatarHeadShot&id=" .. player.UserId .. "&w=150&h=150",
 		Callback = function()
 			print("Perfil clicado, https://discord.gg/76tHHGBrfz")
@@ -1062,6 +1063,43 @@ task.spawn(function()
 		for _, v in ipairs(gui:GetDescendants()) do
 			if v:IsA("TextButton") and (v.Name == "Close" or v.Name:find("Close")) then
 				v.Visible = false
+			end
+		end
+	end
+end)
+
+-- Cartão do utilizador (em baixo na sidebar): linha de cima = nome de exibição,
+-- linha de baixo = @username. Garante o "@" na linha de baixo.
+task.spawn(function()
+	local wanted = "@" .. player.Name
+	for _, delaySec in ipairs({ 0.6, 1.5, 3 }) do
+		task.wait(delaySec)
+		local gui = getLoaderGui()
+		if gui then
+			local candidates = {}
+			local alreadyOk = false
+			for _, d in ipairs(gui:GetDescendants()) do
+				if d:IsA("TextLabel") then
+					if d.Text == wanted then
+						alreadyOk = true
+					elseif d.Text == player.Name then
+						table.insert(candidates, d)
+					end
+				end
+			end
+			if alreadyOk then
+				return
+			end
+			-- a linha de baixo é a que está mais abaixo no ecrã
+			local lowest: TextLabel? = nil
+			for _, l in ipairs(candidates) do
+				if not lowest or l.AbsolutePosition.Y > lowest.AbsolutePosition.Y then
+					lowest = l
+				end
+			end
+			if lowest then
+				lowest.Text = wanted
+				return
 			end
 		end
 	end
