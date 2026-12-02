@@ -275,10 +275,10 @@ end
 local FavTab = Window:Tab({ Title = "Favoritos", Icon = "star" })
 FavTab:Paragraph({
 	Title = "Como adicionar favoritos",
-	Desc = "Abre a aba de um jogo e liga o interruptor Favorito por baixo do script. Ele aparece aqui.",
+	Desc = "Na aba de um jogo, clica na estrela ★ à direita do script. Fica amarela e o script aparece aqui.",
 })
 
-local FavToggles = {} -- fKey -> interruptor da aba do jogo (para sincronizar ao remover aqui)
+local FavStarRefresh = {} -- fKey -> função que repinta a estrela desse script (ver secção 9B)
 local favSection = nil
 local refreshFavoritesUI: () -> () = function() end
 
@@ -298,6 +298,10 @@ local function setFavorite(gameName, scriptName, url, state)
 		notify("Eclipse", "Removido dos Favoritos: " .. scriptName)
 	end
 	saveFavorites()
+	local repaint = FavStarRefresh[fKey]
+	if repaint then
+		repaint()
+	end
 	refreshFavoritesUI()
 end
 
@@ -345,13 +349,6 @@ refreshFavoritesUI = function()
 					Icon = "trash-2",
 					Variant = "Secondary",
 					Callback = function()
-						-- desliga também o interruptor na aba do jogo
-						local t = FavToggles[k]
-						if t then
-							pcall(function()
-								t:Set(false)
-							end)
-						end
 						setFavorite(fdata.game, fdata.name, fdata.url, false)
 					end,
 				},
@@ -625,24 +622,253 @@ for _, gameName in ipairs(Games) do
 				end,
 			})
 
-			-- Interruptor de favorito logo por baixo do script
-			local fKey = getFavKey(gameName, scriptInfo.name)
-			local isFav = favoritesData[fKey] ~= nil
-			FavToggles[fKey] = Tab:Toggle({
-				Title = "Favorito",
-				Desc = "Mostrar " .. scriptInfo.name .. " na aba Favoritos",
-				Icon = "star",
-				Value = isFav,
-				Default = isFav,
-				Callback = function(state)
-					setFavorite(gameName, scriptInfo.name, scriptInfo.url, state)
-				end,
-			})
 		end
 	else
 		Tab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
 	end
 end
+
+-- ==========================================
+-- 9B. ESTRELAS DE FAVORITO (★ à direita de cada script, nas abas dos jogos)
+--
+-- O WindUI não deixa meter um 2º botão dentro do cartão de um Button, e mexer
+-- nos frames internos dele estraga o layout. Por isso as estrelas vivem num
+-- ScreenGui próprio, POR CIMA da janela, e seguem a posição de cada cartão
+-- (AbsolutePosition/AbsoluteSize) a cada frame. Escondem-se sozinhas quando o
+-- cartão não está visível (outra aba, scroll, janela fechada).
+-- ==========================================
+task.spawn(function()
+	task.wait(0.8) -- deixa o WindUI acabar de montar as abas
+
+	local RunService = game:GetService("RunService")
+	local TweenService = game:GetService("TweenService")
+
+	local STAR_OFF = Color3.fromRGB(150, 150, 160)
+	local STAR_ON = Color3.fromRGB(255, 200, 40)
+
+	-- ScreenGui do WindUI
+	local found: ScreenGui? = nil
+	local okM, settingsMain = pcall(function()
+		return SettingsTab.UIElements.Main
+	end)
+	if okM and typeof(settingsMain) == "Instance" then
+		found = settingsMain:FindFirstAncestorOfClass("ScreenGui")
+	end
+	if not found then
+		found = getLoaderGui()
+	end
+	if not found then
+		warn("[Eclipse Stars] ScreenGui do WindUI não encontrado.")
+		return
+	end
+	local windGui: ScreenGui = found
+
+	-- Índice de todos os TextLabels da GUI por texto
+	local labelsByText: { [string]: { TextLabel } } = {}
+	for _, d in ipairs(windGui:GetDescendants()) do
+		if d:IsA("TextLabel") and d.Text ~= "" then
+			local bucket = labelsByText[d.Text]
+			if not bucket then
+				bucket = {}
+				labelsByText[d.Text] = bucket
+			end
+			table.insert(bucket, d)
+		end
+	end
+
+	local function commonAncestor(a: Instance, b: Instance): Instance?
+		local node: Instance? = a
+		while node do
+			if b:IsDescendantOf(node) then
+				return node
+			end
+			node = node.Parent
+		end
+		return nil
+	end
+
+	local function depthOf(inst: Instance): number
+		local n = 0
+		local node = inst.Parent
+		while node do
+			n += 1
+			node = node.Parent
+		end
+		return n
+	end
+
+	local function childOf(container: Instance, inst: Instance): GuiObject?
+		local node: Instance? = inst
+		while node and node.Parent ~= container do
+			node = node.Parent
+		end
+		if node and node:IsA("GuiObject") then
+			return node
+		end
+		return nil
+	end
+
+	-- Encontra o cartão de cada script (o mais "dentro" da aba do próprio jogo)
+	local entries = {}
+	local usedCards: { [Instance]: boolean } = {}
+
+	for _, gName in ipairs(Games) do
+		local headers = labelsByText[gName .. " :: Scripts"]
+		local header = headers and headers[1]
+		local scripts = GameScripts[gName]
+
+		if scripts then
+			for _, info in ipairs(scripts) do
+				local bestCard: GuiObject? = nil
+				local bestDepth = -1
+
+				if header then
+					for _, cand in ipairs(labelsByText[info.name] or {}) do
+						local lst = commonAncestor(header, cand)
+						if lst and cand ~= header then
+							local card = childOf(lst, cand)
+							local headerCard = childOf(lst, header)
+							if card and card ~= headerCard and not usedCards[card] then
+								local dep = depthOf(lst)
+								if dep > bestDepth then
+									bestDepth = dep
+									bestCard = card
+								end
+							end
+						end
+					end
+				end
+
+				if bestCard then
+					usedCards[bestCard] = true
+					table.insert(entries, { game = gName, name = info.name, url = info.url, card = bestCard })
+				else
+					-- Plano B: botão normal no fim da aba, para nunca ficares sem poder favoritar
+					warn("[Eclipse Stars] Cartão não encontrado para: " .. info.name .. " (" .. gName .. ")")
+					local fKey = getFavKey(gName, info.name)
+					GameTabs[gName]:Button({
+						Title = "Favorito: " .. info.name,
+						Icon = "star",
+						Callback = function()
+							setFavorite(gName, info.name, info.url, favoritesData[fKey] == nil)
+						end,
+					})
+				end
+			end
+		end
+	end
+
+	if #entries == 0 then
+		return
+	end
+
+	-- ScreenGui próprio, por cima do WindUI e com as mesmas definições de inset
+	local host = windGui.Parent
+	if host then
+		for _, old in ipairs(host:GetChildren()) do
+			if old.Name == "EclipseStars" then
+				old:Destroy()
+			end
+		end
+	end
+
+	local overlay = Instance.new("ScreenGui")
+	overlay.Name = "EclipseStars"
+	overlay.ResetOnSpawn = false
+	overlay.DisplayOrder = windGui.DisplayOrder + 1
+	overlay.IgnoreGuiInset = windGui.IgnoreGuiInset
+	overlay.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	pcall(function()
+		overlay.ScreenInsets = windGui.ScreenInsets
+	end)
+	overlay.Parent = host
+
+	local stars = {}
+	for _, e in ipairs(entries) do
+		local fKey = getFavKey(e.game, e.name)
+
+		local star = Instance.new("TextButton")
+		star.Name = "FavStar"
+		star.AnchorPoint = Vector2.new(0.5, 0.5)
+		star.BackgroundTransparency = 1
+		star.BorderSizePixel = 0
+		star.AutoButtonColor = false
+		star.Font = Enum.Font.GothamBold
+		star.Text = "★"
+		star.TextScaled = true
+		star.TextColor3 = (favoritesData[fKey] ~= nil) and STAR_ON or STAR_OFF
+		star.ZIndex = 10
+		star.Visible = false
+		star.Parent = overlay
+
+		-- chamado por setFavorite (também quando removes na aba Favoritos)
+		FavStarRefresh[fKey] = function()
+			local on = favoritesData[fKey] ~= nil
+			TweenService:Create(star, TweenInfo.new(0.15), { TextColor3 = on and STAR_ON or STAR_OFF }):Play()
+		end
+
+		star.Activated:Connect(function()
+			setFavorite(e.game, e.name, e.url, favoritesData[fKey] == nil)
+		end)
+
+		table.insert(stars, { card = e.card, star = star })
+	end
+
+	-- Posiciona cada estrela sobre o seu cartão (e esconde se o cartão não se vê)
+	local function updateStar(card: GuiObject, star: TextButton)
+		local size = card.AbsoluteSize
+		local pos = card.AbsolutePosition
+		if not windGui.Enabled or size.X < 8 or size.Y < 8 then
+			star.Visible = false
+			return
+		end
+
+		local d = size.Y * 0.5 -- tamanho da estrela
+		local cx = pos.X + size.X - size.Y * 1.0 -- à esquerda do ícone do botão
+		local cy = pos.Y + size.Y * 0.5
+		local half = d / 2
+
+		local node: Instance? = card
+		while node and node ~= windGui do
+			if node:IsA("GuiObject") then
+				if not node.Visible then
+					star.Visible = false
+					return
+				end
+				if node ~= card and (node.ClipsDescendants or node:IsA("ScrollingFrame")) then
+					local p, s = node.AbsolutePosition, node.AbsoluteSize
+					if cx - half < p.X - 1 or cx + half > p.X + s.X + 1 or cy - half < p.Y - 1 or cy + half > p.Y + s.Y + 1 then
+						star.Visible = false
+						return
+					end
+				end
+			end
+			node = node.Parent
+		end
+		if node ~= windGui then
+			star.Visible = false
+			return
+		end
+
+		star.Size = UDim2.fromOffset(d, d)
+		star.Position = UDim2.fromOffset(cx, cy)
+		star.Visible = true
+	end
+
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		if not windGui.Parent then -- WindUI foi destruído
+			conn:Disconnect()
+			overlay:Destroy()
+			return
+		end
+		for _, s in ipairs(stars) do
+			updateStar(s.card, s.star)
+		end
+	end)
+
+	log("Estrelas de favorito prontas: " .. #stars)
+end)
 
 -- ==========================================
 -- 10. PESQUISA NA SIDEBAR (filtra a lista de jogos)
