@@ -784,34 +784,56 @@ task.spawn(function()
 			end
 		end
 
-		-- Frame transparente do tamanho do cartão (sem layout, não bloqueia cliques)
+		-- Frame transparente com tamanho ZERO (sem layout, não bloqueia cliques).
+		-- Tem de ser zero: um tamanho em escala (1,1) dentro de um cartão com
+		-- AutomaticSize "prende" o cartão ao tamanho que ele já tem e fá-lo crescer.
 		local wrap = Instance.new("Frame")
 		wrap.Name = "FavStarHost"
 		wrap.BackgroundTransparency = 1
 		wrap.BorderSizePixel = 0
 		wrap.Active = false
-		wrap.Size = UDim2.fromScale(1, 1)
+		wrap.Size = UDim2.fromOffset(0, 0)
 		wrap.ZIndex = 100
 		wrap.Parent = card
+
+		-- Sonda minúscula (10x10) só para medir a escala local (UIScale)
+		local probe = Instance.new("Frame")
+		probe.Name = "Probe"
+		probe.BackgroundTransparency = 1
+		probe.BorderSizePixel = 0
+		probe.Active = false
+		probe.Size = UDim2.fromOffset(10, 10)
+		probe.ZIndex = 100
+		probe.Parent = wrap
 
 		star.AnchorPoint = Vector2.new(0.5, 0.5)
 		star.ZIndex = 101
 		star.Visible = true
 		star.Parent = wrap
 
-		-- Tudo em ESCALA (relativa ao cartão): não depende de UIScale e, como não
-		-- tem tamanhos em offset, não faz o cartão (AutomaticSize) crescer.
+		-- A posição é calculada UMA vez por mudança de tamanho (não a cada frame):
+		-- depois disso o Roblox move a estrela com o cartão. Usa a origem real do
+		-- frame (wrap), por isso funciona mesmo que o cartão tenha UIPadding.
 		local function layout()
-			local w, h = card.AbsoluteSize.X, card.AbsoluteSize.Y
-			if w < 8 or h < 8 then
+			local k = probe.AbsoluteSize.X / 10
+			local cs = card.AbsoluteSize
+			if k <= 0 or cs.X < 8 or cs.Y < 8 then
 				return
 			end
-			star.Size = UDim2.fromScale(0.56 * h / w, 0.56) -- quadrada, 56% da altura
-			star.Position = UDim2.fromScale(1 - h / w, 0.5) -- à esquerda do ícone do botão
+			local cp = card.AbsolutePosition
+			local wp = wrap.AbsolutePosition
+
+			local d = cs.Y * 0.56 -- tamanho da estrela (pixels), igual ao que já tinhas aprovado
+			local cx = cp.X + cs.X - cs.Y * 1.0 -- à esquerda do ícone do botão
+			local cy = cp.Y + cs.Y * 0.5
+
+			star.Size = UDim2.fromOffset(d / k, d / k)
+			star.Position = UDim2.fromOffset((cx - wp.X) / k, (cy - wp.Y) / k)
 		end
 
 		layout()
 		card:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+		probe:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
 		task.delay(0.5, layout)
 		task.delay(1.5, layout)
 		return true
