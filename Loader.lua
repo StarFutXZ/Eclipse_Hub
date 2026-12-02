@@ -242,8 +242,6 @@ end
 
 -- ==========================================
 -- 6. SISTEMA DE FAVORITOS (1ª ABA)
---    Favoritar: estrela "★" à direita de cada script, na aba do jogo.
---    Gerir: aba Favoritos (botões Executar / Remover).
 -- ==========================================
 local FavsFile = "EclipseHub_Favs.json"
 local favoritesData = {}
@@ -278,11 +276,10 @@ FavTab:Paragraph({
 	Desc = "Na aba de um jogo, clica na estrela ★ à direita do script. Fica amarela e o script aparece aqui.",
 })
 
-local FavStarRefresh = {} -- fKey -> função que repinta a estrela desse script (ver secção 9B)
+local FavStarRefresh = {}
 local favSection = nil
 local refreshFavoritesUI: () -> () = function() end
 
--- Idempotente: define o estado pedido; se já for esse, não faz nada.
 local function setFavorite(gameName, scriptName, url, state)
 	local fKey = getFavKey(gameName, scriptName)
 	local isFav = favoritesData[fKey] ~= nil
@@ -569,7 +566,6 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 		return
 	end
 
-	-- Não alterna o menu enquanto estiveres a escrever numa caixa de texto (ex.: pesquisa)
 	if input.KeyCode == currentToggleKey and not UserInputService:GetFocusedTextBox() then
 		toggleLoader()
 	end
@@ -628,12 +624,11 @@ for _, gameName in ipairs(Games) do
 end
 
 -- ==========================================
--- 9B. ESTRELAS DE FAVORITO (★ à esquerda do ícone de cada script)
+-- 9B. ESTRELAS DE FAVORITO (★ centrada verticalmente à esquerda do ícone)
 -- ==========================================
 task.spawn(function()
 	task.wait(0.8)
 
-	local RunService = game:GetService("RunService")
 	local TweenService = game:GetService("TweenService")
 
 	local STAR_OFF = Color3.fromRGB(150, 150, 160)
@@ -689,7 +684,7 @@ task.spawn(function()
 		return nil
 	end
 
-	local entries = {}
+	local attachedCount = 0
 	local usedCards: { [Instance]: boolean } = {}
 
 	for _, gName in ipairs(Games) do
@@ -716,7 +711,38 @@ task.spawn(function()
 
 				if bestCard then
 					usedCards[bestCard] = true
-					table.insert(entries, { game = gName, name = info.name, url = info.url, card = bestCard })
+					local fKey = getFavKey(gName, info.name)
+
+					local oldStar = bestCard:FindFirstChild("FavStar")
+					if oldStar then
+						oldStar:Destroy()
+					end
+
+					local star = Instance.new("TextButton")
+					star.Name = "FavStar"
+					star.AnchorPoint = Vector2.new(0.5, 0.5)
+					star.Position = UDim2.new(1, -38, 0.5, 0)
+					star.Size = UDim2.fromOffset(20, 20)
+					star.BackgroundTransparency = 1
+					star.BorderSizePixel = 0
+					star.AutoButtonColor = false
+					star.Font = Enum.Font.GothamBold
+					star.Text = "★"
+					star.TextSize = 18
+					star.TextColor3 = (favoritesData[fKey] ~= nil) and STAR_ON or STAR_OFF
+					star.ZIndex = 15
+					star.Parent = bestCard
+
+					FavStarRefresh[fKey] = function()
+						local on = favoritesData[fKey] ~= nil
+						TweenService:Create(star, TweenInfo.new(0.15), { TextColor3 = on and STAR_ON or STAR_OFF }):Play()
+					end
+
+					star.Activated:Connect(function()
+						setFavorite(gName, info.name, info.url, favoritesData[fKey] == nil)
+					end)
+
+					attachedCount += 1
 				else
 					warn("[Eclipse Stars] Cartão não encontrado para: " .. info.name .. " (" .. gName .. ")")
 					local fKey = getFavKey(gName, info.name)
@@ -732,120 +758,12 @@ task.spawn(function()
 		end
 	end
 
-	if #entries == 0 then
-		return
-	end
-
-	local host = windGui.Parent
-	if host then
-		for _, old in ipairs(host:GetChildren()) do
-			if old.Name == "EclipseStars" then
-				old:Destroy()
-			end
-		end
-	end
-
-	local overlay = Instance.new("ScreenGui")
-	overlay.Name = "EclipseStars"
-	overlay.ResetOnSpawn = false
-	overlay.DisplayOrder = windGui.DisplayOrder + 1
-	overlay.IgnoreGuiInset = windGui.IgnoreGuiInset
-	overlay.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	pcall(function()
-		overlay.ScreenInsets = windGui.ScreenInsets
-	end)
-	overlay.Parent = host
-
-	local stars = {}
-	for _, e in ipairs(entries) do
-		local fKey = getFavKey(e.game, e.name)
-
-		local star = Instance.new("TextButton")
-		star.Name = "FavStar"
-		star.AnchorPoint = Vector2.new(0.5, 0.5)
-		star.BackgroundTransparency = 1
-		star.BorderSizePixel = 0
-		star.AutoButtonColor = false
-		star.Font = Enum.Font.GothamBold
-		star.Text = "★"
-		star.TextScaled = true
-		star.TextColor3 = (favoritesData[fKey] ~= nil) and STAR_ON or STAR_OFF
-		star.ZIndex = 10
-		star.Visible = false
-		star.Parent = overlay
-
-		FavStarRefresh[fKey] = function()
-			local on = favoritesData[fKey] ~= nil
-			TweenService:Create(star, TweenInfo.new(0.15), { TextColor3 = on and STAR_ON or STAR_OFF }):Play()
-		end
-
-		star.Activated:Connect(function()
-			setFavorite(e.game, e.name, e.url, favoritesData[fKey] == nil)
-		end)
-
-		table.insert(stars, { card = e.card, star = star })
-	end
-
-	local function updateStar(card: GuiObject, star: TextButton)
-		local size = card.AbsoluteSize
-		local pos = card.AbsolutePosition
-		if not windGui.Enabled or size.X < 20 or size.Y < 20 then
-			star.Visible = false
-			return
-		end
-
-		local d = math.clamp(size.Y * 0.42, 16, 26)
-		local cx = pos.X + size.X - math.max(size.Y * 0.95, 36)
-		local cy = pos.Y + size.Y * 0.5
-		local half = d * 0.5
-
-		local node: Instance? = card
-		while node and node ~= windGui do
-			if node:IsA("GuiObject") then
-				if not node.Visible then
-					star.Visible = false
-					return
-				end
-				if node ~= card and (node.ClipsDescendants or node:IsA("ScrollingFrame")) then
-					local p, s = node.AbsolutePosition, node.AbsoluteSize
-					if cx - half < p.X - 2 or cx + half > p.X + s.X + 2 or cy - half < p.Y - 2 or cy + half > p.Y + s.Y + 2 then
-						star.Visible = false
-						return
-					end
-				end
-			end
-			node = node.Parent
-		end
-		if node ~= windGui then
-			star.Visible = false
-			return
-		end
-
-		star.Size = UDim2.fromOffset(d, d)
-		star.Position = UDim2.fromOffset(cx, cy)
-		star.Visible = true
-	end
-
-	local conn: RBXScriptConnection
-	conn = RunService.RenderStepped:Connect(function()
-		if not windGui.Parent then
-			conn:Disconnect()
-			overlay:Destroy()
-			return
-		end
-		for _, s in ipairs(stars) do
-			updateStar(s.card, s.star)
-		end
-	end)
-
-	log("Estrelas de favorito prontas: " .. #stars)
+	log("Estrelas de favorito prontas: " .. attachedCount)
 end)
 
 -- ==========================================
 -- 10. PESQUISA NA SIDEBAR (filtra a lista de jogos)
 -- ==========================================
-
--- Aba-molde: só serve para o WindUI desenhar o ícone/fonte/estilo certos.
 local SearchHelperMain: GuiObject? = nil
 do
 	local okTab, tab = pcall(function()
