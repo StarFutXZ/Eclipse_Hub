@@ -7,13 +7,14 @@ local player = game.Players.LocalPlayer
 
 -- ==========================================
 -- NOTIFICAÇÕES PRÓPRIAS (canto superior direito, compactas, estilo do loader)
--- Clica numa notificação para a fechar.
+-- Largura automática (só ocupa o espaço do texto). Máximo de 3 no ecrã:
+-- quando aparece uma nova, a mais antiga sai. Toca numa notificação para a fechar.
 -- ==========================================
 local TweenSvc = game:GetService("TweenService")
-local NOTIF_W = 210 -- largura (pixels) — diminui/aumenta aqui
+local NOTIF_MAX_TEXT_W = 190 -- largura máxima do texto (pixels) antes de quebrar linha
 local NOTIF_MARGIN = 8 -- distância à borda direita/superior
 local NOTIF_TIME = 3.5 -- segundos no ecrã
-local NOTIF_MAX = 4 -- máximo empilhadas
+local NOTIF_MAX = 3 -- máximo de notificações ao mesmo tempo
 
 local notifHolder: Frame? = nil
 local notifCounter = 0
@@ -23,15 +24,8 @@ local NOTIF_STYLES = {
 	star = { glyph = "★", color = Color3.fromRGB(255, 200, 40) },
 	["trash-2"] = { glyph = "×", color = Color3.fromRGB(235, 95, 95) },
 }
-local NOTIF_DEFAULT = { glyph = "•", color = Color3.fromRGB(170, 170, 190) }
+local NOTIF_DEFAULT = { glyph = "i", color = Color3.fromRGB(225, 225, 235) }
 local NOTIF_ERROR = { glyph = "!", color = Color3.fromRGB(235, 95, 95) }
-
-local function escapeRich(t: string): string
-	t = string.gsub(t, "&", "&amp;")
-	t = string.gsub(t, "<", "&lt;")
-	t = string.gsub(t, ">", "&gt;")
-	return t
-end
 
 local function getNotifHolder(): Frame
 	if notifHolder and notifHolder.Parent then
@@ -39,7 +33,7 @@ local function getNotifHolder(): Frame
 	end
 
 	local gui = Instance.new("ScreenGui")
-	gui.Name = "NotifHost"
+	gui.Name = "NotifHost" -- sem "Eclipse"/"WindUI" no nome, para não confundir com o loader
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.DisplayOrder = 1000
@@ -56,14 +50,14 @@ local function getNotifHolder(): Frame
 	holder.Name = "Holder"
 	holder.AnchorPoint = Vector2.new(1, 0)
 	holder.Position = UDim2.new(1, -NOTIF_MARGIN, 0, NOTIF_MARGIN)
-	holder.Size = UDim2.fromOffset(NOTIF_W, 0)
+	holder.Size = UDim2.fromOffset(NOTIF_MAX_TEXT_W + 70, 0)
 	holder.AutomaticSize = Enum.AutomaticSize.Y
 	holder.BackgroundTransparency = 1
 	holder.BorderSizePixel = 0
 	holder.Parent = gui
 
 	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 6)
+	layout.Padding = UDim.new(0, 5)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
 	layout.Parent = holder
@@ -81,8 +75,8 @@ local function dismissNotif(wrapper: Frame, card: GuiObject)
 
 	local tw = TweenSvc:Create(
 		card,
-		TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-		{ Position = UDim2.fromOffset(NOTIF_W + 24, 0) }
+		TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ Position = UDim2.new(1, 280, 0, 0) }
 	)
 	tw.Completed:Connect(function()
 		wrapper:Destroy()
@@ -99,7 +93,7 @@ local function notify(title, text, icon)
 			style = NOTIF_ERROR
 		end
 
-		-- remove as mais antigas se houver demasiadas
+		-- no máximo 3: a mais antiga sai para dar lugar à nova
 		while #activeNotifs >= NOTIF_MAX do
 			local oldest = activeNotifs[1]
 			local oldCard = oldest:FindFirstChild("Card")
@@ -113,6 +107,7 @@ local function notify(title, text, icon)
 
 		notifCounter += 1
 
+		-- wrapper ocupa a largura do holder; o cartão fica colado à direita
 		local wrapper = Instance.new("Frame")
 		wrapper.Name = "Notif"
 		wrapper.BackgroundTransparency = 1
@@ -126,63 +121,100 @@ local function notify(title, text, icon)
 		card.Name = "Card"
 		card.AutoButtonColor = false
 		card.Text = ""
-		card.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
-		card.BackgroundTransparency = 0.05
+		card.AnchorPoint = Vector2.new(1, 0)
+		card.Position = UDim2.new(1, 280, 0, 0)
+		card.Size = UDim2.fromOffset(0, 0)
+		card.AutomaticSize = Enum.AutomaticSize.XY
+		card.BackgroundColor3 = Color3.fromRGB(24, 24, 27)
+		card.BackgroundTransparency = 0.06
 		card.BorderSizePixel = 0
-		card.Size = UDim2.new(1, 0, 0, 0)
-		card.AutomaticSize = Enum.AutomaticSize.Y
-		card.Position = UDim2.fromOffset(NOTIF_W + 24, 0)
 		card.Parent = wrapper
 
 		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 10)
+		corner.CornerRadius = UDim.new(0, 12)
 		corner.Parent = card
 
 		local stroke = Instance.new("UIStroke")
 		stroke.Color = Color3.fromRGB(255, 255, 255)
-		stroke.Transparency = 0.9
+		stroke.Transparency = 0.92
 		stroke.Thickness = 1
 		stroke.Parent = card
 
 		local pad = Instance.new("UIPadding")
-		pad.PaddingTop = UDim.new(0, 8)
-		pad.PaddingBottom = UDim.new(0, 8)
-		pad.PaddingLeft = UDim.new(0, 10)
-		pad.PaddingRight = UDim.new(0, 10)
+		pad.PaddingTop = UDim.new(0, 7)
+		pad.PaddingBottom = UDim.new(0, 7)
+		pad.PaddingLeft = UDim.new(0, 8)
+		pad.PaddingRight = UDim.new(0, 12)
 		pad.Parent = card
 
-		local list = Instance.new("UIListLayout")
-		list.Padding = UDim.new(0, 2)
-		list.SortOrder = Enum.SortOrder.LayoutOrder
-		list.Parent = card
+		local row = Instance.new("UIListLayout")
+		row.FillDirection = Enum.FillDirection.Horizontal
+		row.VerticalAlignment = Enum.VerticalAlignment.Center
+		row.Padding = UDim.new(0, 8)
+		row.SortOrder = Enum.SortOrder.LayoutOrder
+		row.Parent = card
 
-		local titleLabel = Instance.new("TextLabel")
-		titleLabel.BackgroundTransparency = 1
-		titleLabel.Size = UDim2.new(1, 0, 0, 0)
-		titleLabel.AutomaticSize = Enum.AutomaticSize.Y
-		titleLabel.Font = Enum.Font.GothamBold
-		titleLabel.TextSize = 13
-		titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-		titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-		titleLabel.TextWrapped = true
-		titleLabel.RichText = true
-		titleLabel.Text = '<font color="#' .. style.color:ToHex() .. '">' .. style.glyph .. "</font>  " .. escapeRich(tostring(title))
-		titleLabel.LayoutOrder = 1
-		titleLabel.Parent = card
+		-- ícone circular (tinta suave + símbolo)
+		local badge = Instance.new("Frame")
+		badge.Name = "Badge"
+		badge.Size = UDim2.fromOffset(22, 22)
+		badge.BackgroundColor3 = style.color
+		badge.BackgroundTransparency = 0.86
+		badge.BorderSizePixel = 0
+		badge.LayoutOrder = 1
+		badge.Parent = card
 
+		local badgeCorner = Instance.new("UICorner")
+		badgeCorner.CornerRadius = UDim.new(1, 0)
+		badgeCorner.Parent = badge
+
+		local glyph = Instance.new("TextLabel")
+		glyph.BackgroundTransparency = 1
+		glyph.Size = UDim2.fromScale(1, 1)
+		glyph.Font = Enum.Font.GothamBold
+		glyph.TextSize = 13
+		glyph.Text = style.glyph
+		glyph.TextColor3 = style.color
+		glyph.Parent = badge
+
+		-- coluna de texto (largura automática, com limite)
+		local col = Instance.new("Frame")
+		col.Name = "Text"
+		col.BackgroundTransparency = 1
+		col.BorderSizePixel = 0
+		col.Size = UDim2.fromOffset(0, 0)
+		col.AutomaticSize = Enum.AutomaticSize.XY
+		col.LayoutOrder = 2
+		col.Parent = card
+
+		local colList = Instance.new("UIListLayout")
+		colList.Padding = UDim.new(0, 1)
+		colList.SortOrder = Enum.SortOrder.LayoutOrder
+		colList.Parent = col
+
+		local function makeLabel(content: string, font: Enum.Font, size: number, color: Color3, order: number)
+			local l = Instance.new("TextLabel")
+			l.BackgroundTransparency = 1
+			l.Size = UDim2.fromOffset(0, 0)
+			l.AutomaticSize = Enum.AutomaticSize.XY
+			l.Font = font
+			l.TextSize = size
+			l.TextColor3 = color
+			l.TextXAlignment = Enum.TextXAlignment.Left
+			l.TextWrapped = true
+			l.Text = content
+			l.LayoutOrder = order
+			l.Parent = col
+
+			local limit = Instance.new("UISizeConstraint")
+			limit.MaxSize = Vector2.new(NOTIF_MAX_TEXT_W, math.huge)
+			limit.Parent = l
+			return l
+		end
+
+		makeLabel(tostring(title), Enum.Font.GothamBold, 12, Color3.fromRGB(255, 255, 255), 1)
 		if text and text ~= "" then
-			local body = Instance.new("TextLabel")
-			body.BackgroundTransparency = 1
-			body.Size = UDim2.new(1, 0, 0, 0)
-			body.AutomaticSize = Enum.AutomaticSize.Y
-			body.Font = Enum.Font.Gotham
-			body.TextSize = 12
-			body.TextColor3 = Color3.fromRGB(175, 175, 188)
-			body.TextXAlignment = Enum.TextXAlignment.Left
-			body.TextWrapped = true
-			body.Text = tostring(text)
-			body.LayoutOrder = 2
-			body.Parent = card
+			makeLabel(tostring(text), Enum.Font.Gotham, 11, Color3.fromRGB(165, 165, 178), 2)
 		end
 
 		table.insert(activeNotifs, wrapper)
@@ -194,7 +226,7 @@ local function notify(title, text, icon)
 		TweenSvc:Create(
 			card,
 			TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-			{ Position = UDim2.fromOffset(0, 0) }
+			{ Position = UDim2.new(1, 0, 0, 0) }
 		):Play()
 
 		task.delay(NOTIF_TIME, function()
@@ -493,10 +525,10 @@ local function setFavorite(gameName, scriptName, url, state)
 
 	if state then
 		favoritesData[fKey] = { game = gameName, name = scriptName, url = url }
-		notify("Favoritos", "Adicionado: " .. scriptName, "star")
+		notify("Adicionado aos favoritos", scriptName, "star")
 	else
 		favoritesData[fKey] = nil
-		notify("Favoritos", "Removido: " .. scriptName, "trash-2")
+		notify("Removido dos favoritos", scriptName, "trash-2")
 	end
 	saveFavorites()
 	local repaint = FavStarRefresh[fKey]
