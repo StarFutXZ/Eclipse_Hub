@@ -794,35 +794,24 @@ task.spawn(function()
 		wrap.ZIndex = 100
 		wrap.Parent = card
 
-		-- Sonda 100x100 só para medir a escala local (UIScale) deste cartão
-		local probe = Instance.new("Frame")
-		probe.Name = "Probe"
-		probe.BackgroundTransparency = 1
-		probe.BorderSizePixel = 0
-		probe.Active = false
-		probe.Size = UDim2.fromOffset(100, 100)
-		probe.ZIndex = 100
-		probe.Parent = wrap
-
 		star.AnchorPoint = Vector2.new(0.5, 0.5)
 		star.ZIndex = 101
 		star.Visible = true
 		star.Parent = wrap
 
+		-- Tudo em ESCALA (relativa ao cartão): não depende de UIScale e, como não
+		-- tem tamanhos em offset, não faz o cartão (AutomaticSize) crescer.
 		local function layout()
-			local k = probe.AbsoluteSize.X / 100
-			local h = card.AbsoluteSize.Y
-			if k <= 0 or h < 8 then
+			local w, h = card.AbsoluteSize.X, card.AbsoluteSize.Y
+			if w < 8 or h < 8 then
 				return
 			end
-			local d = h * 0.56 / k
-			star.Size = UDim2.fromOffset(d, d)
-			star.Position = UDim2.new(1, -(h / k), 0.5, 0) -- à esquerda do ícone do botão
+			star.Size = UDim2.fromScale(0.56 * h / w, 0.56) -- quadrada, 56% da altura
+			star.Position = UDim2.fromScale(1 - h / w, 0.5) -- à esquerda do ícone do botão
 		end
 
 		layout()
 		card:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
-		probe:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
 		task.delay(0.5, layout)
 		task.delay(1.5, layout)
 		return true
