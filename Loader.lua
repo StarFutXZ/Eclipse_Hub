@@ -5,35 +5,211 @@ local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
 local player = game.Players.LocalPlayer
 
--- WindUI carregado logo no início, para as notificações terem o mesmo visual do loader
-local WindUI: any = nil
-do
-	local okLib, lib = pcall(function()
-		return loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
-	end)
-	if okLib and lib then
-		WindUI = lib
+-- ==========================================
+-- NOTIFICAÇÕES PRÓPRIAS (canto superior direito, compactas, estilo do loader)
+-- Clica numa notificação para a fechar.
+-- ==========================================
+local TweenSvc = game:GetService("TweenService")
+local NOTIF_W = 210 -- largura (pixels) — diminui/aumenta aqui
+local NOTIF_MARGIN = 8 -- distância à borda direita/superior
+local NOTIF_TIME = 3.5 -- segundos no ecrã
+local NOTIF_MAX = 4 -- máximo empilhadas
+
+local notifHolder: Frame? = nil
+local notifCounter = 0
+local activeNotifs: { Frame } = {}
+
+local NOTIF_STYLES = {
+	star = { glyph = "★", color = Color3.fromRGB(255, 200, 40) },
+	["trash-2"] = { glyph = "×", color = Color3.fromRGB(235, 95, 95) },
+}
+local NOTIF_DEFAULT = { glyph = "•", color = Color3.fromRGB(170, 170, 190) }
+local NOTIF_ERROR = { glyph = "!", color = Color3.fromRGB(235, 95, 95) }
+
+local function escapeRich(t: string): string
+	t = string.gsub(t, "&", "&amp;")
+	t = string.gsub(t, "<", "&lt;")
+	t = string.gsub(t, ">", "&gt;")
+	return t
+end
+
+local function getNotifHolder(): Frame
+	if notifHolder and notifHolder.Parent then
+		return notifHolder
 	end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "NotifHost"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 1000
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	local okParent = pcall(function()
+		gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+	end)
+	if not okParent or not gui.Parent then
+		gui.Parent = player:WaitForChild("PlayerGui")
+	end
+
+	local holder = Instance.new("Frame")
+	holder.Name = "Holder"
+	holder.AnchorPoint = Vector2.new(1, 0)
+	holder.Position = UDim2.new(1, -NOTIF_MARGIN, 0, NOTIF_MARGIN)
+	holder.Size = UDim2.fromOffset(NOTIF_W, 0)
+	holder.AutomaticSize = Enum.AutomaticSize.Y
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+	holder.Parent = gui
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 6)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	layout.Parent = holder
+
+	notifHolder = holder
+	return holder
+end
+
+local function dismissNotif(wrapper: Frame, card: GuiObject)
+	local idx = table.find(activeNotifs, wrapper)
+	if not idx then
+		return
+	end
+	table.remove(activeNotifs, idx)
+
+	local tw = TweenSvc:Create(
+		card,
+		TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ Position = UDim2.fromOffset(NOTIF_W + 24, 0) }
+	)
+	tw.Completed:Connect(function()
+		wrapper:Destroy()
+	end)
+	tw:Play()
 end
 
 local function notify(title, text, icon)
-	if WindUI then
-		local ok = pcall(function()
-			WindUI:Notify({
-				Title = title,
-				Content = text,
-				Icon = icon or "moon",
-				Duration = 4,
-			})
-		end)
-		if ok then
-			return
+	local ok = pcall(function()
+		local holder = getNotifHolder()
+
+		local style = NOTIF_STYLES[icon or ""] or NOTIF_DEFAULT
+		if string.find(tostring(title), "ERRO") then
+			style = NOTIF_ERROR
 		end
-	end
-	-- Plano B: notificação padrão do Roblox
-	pcall(function()
-		game.StarterGui:SetCore("SendNotification", { Title = title, Text = text, Duration = 5 })
+
+		-- remove as mais antigas se houver demasiadas
+		while #activeNotifs >= NOTIF_MAX do
+			local oldest = activeNotifs[1]
+			local oldCard = oldest:FindFirstChild("Card")
+			if oldCard then
+				dismissNotif(oldest, oldCard :: GuiObject)
+			else
+				table.remove(activeNotifs, 1)
+				oldest:Destroy()
+			end
+		end
+
+		notifCounter += 1
+
+		local wrapper = Instance.new("Frame")
+		wrapper.Name = "Notif"
+		wrapper.BackgroundTransparency = 1
+		wrapper.BorderSizePixel = 0
+		wrapper.Size = UDim2.new(1, 0, 0, 0)
+		wrapper.AutomaticSize = Enum.AutomaticSize.Y
+		wrapper.LayoutOrder = notifCounter
+		wrapper.Parent = holder
+
+		local card = Instance.new("TextButton")
+		card.Name = "Card"
+		card.AutoButtonColor = false
+		card.Text = ""
+		card.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+		card.BackgroundTransparency = 0.05
+		card.BorderSizePixel = 0
+		card.Size = UDim2.new(1, 0, 0, 0)
+		card.AutomaticSize = Enum.AutomaticSize.Y
+		card.Position = UDim2.fromOffset(NOTIF_W + 24, 0)
+		card.Parent = wrapper
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 10)
+		corner.Parent = card
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(255, 255, 255)
+		stroke.Transparency = 0.9
+		stroke.Thickness = 1
+		stroke.Parent = card
+
+		local pad = Instance.new("UIPadding")
+		pad.PaddingTop = UDim.new(0, 8)
+		pad.PaddingBottom = UDim.new(0, 8)
+		pad.PaddingLeft = UDim.new(0, 10)
+		pad.PaddingRight = UDim.new(0, 10)
+		pad.Parent = card
+
+		local list = Instance.new("UIListLayout")
+		list.Padding = UDim.new(0, 2)
+		list.SortOrder = Enum.SortOrder.LayoutOrder
+		list.Parent = card
+
+		local titleLabel = Instance.new("TextLabel")
+		titleLabel.BackgroundTransparency = 1
+		titleLabel.Size = UDim2.new(1, 0, 0, 0)
+		titleLabel.AutomaticSize = Enum.AutomaticSize.Y
+		titleLabel.Font = Enum.Font.GothamBold
+		titleLabel.TextSize = 13
+		titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+		titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+		titleLabel.TextWrapped = true
+		titleLabel.RichText = true
+		titleLabel.Text = '<font color="#' .. style.color:ToHex() .. '">' .. style.glyph .. "</font>  " .. escapeRich(tostring(title))
+		titleLabel.LayoutOrder = 1
+		titleLabel.Parent = card
+
+		if text and text ~= "" then
+			local body = Instance.new("TextLabel")
+			body.BackgroundTransparency = 1
+			body.Size = UDim2.new(1, 0, 0, 0)
+			body.AutomaticSize = Enum.AutomaticSize.Y
+			body.Font = Enum.Font.Gotham
+			body.TextSize = 12
+			body.TextColor3 = Color3.fromRGB(175, 175, 188)
+			body.TextXAlignment = Enum.TextXAlignment.Left
+			body.TextWrapped = true
+			body.Text = tostring(text)
+			body.LayoutOrder = 2
+			body.Parent = card
+		end
+
+		table.insert(activeNotifs, wrapper)
+
+		card.Activated:Connect(function()
+			dismissNotif(wrapper, card)
+		end)
+
+		TweenSvc:Create(
+			card,
+			TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+			{ Position = UDim2.fromOffset(0, 0) }
+		):Play()
+
+		task.delay(NOTIF_TIME, function()
+			if wrapper.Parent then
+				dismissNotif(wrapper, card)
+			end
+		end)
 	end)
+
+	if not ok then
+		-- Plano B: notificação padrão do Roblox
+		pcall(function()
+			game.StarterGui:SetCore("SendNotification", { Title = title, Text = text, Duration = 5 })
+		end)
+	end
 end
 
 -- ==========================================
@@ -176,6 +352,7 @@ end
 -- ==========================================
 -- 3. WINDUI LOADER
 -- ==========================================
+local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 if not WindUI then
 	return warn("[Eclipse Hub] WindUI falhou.")
 end
