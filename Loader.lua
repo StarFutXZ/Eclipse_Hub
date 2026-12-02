@@ -631,12 +631,12 @@ end
 -- ==========================================
 -- 9B. ESTRELAS DE FAVORITO (★ à direita de cada script, nas abas dos jogos)
 --
--- O WindUI não deixa meter um 2º botão dentro do cartão de um Button, e mexer
--- nos frames internos dele estraga o layout. Por isso as estrelas vivem num
--- Frame próprio, POR CIMA da janela mas DENTRO do mesmo ScreenGui do WindUI
--- (assim o inset da barra do Roblox e a escala são os mesmos), e seguem a
--- posição de cada cartão a cada frame. Escondem-se sozinhas quando o cartão
--- não está visível (outra aba, scroll, janela fechada).
+-- Cada estrela é filha do PRÓPRIO cartão do script (dentro de um Frame
+-- transparente sem layout), por isso o Roblox move-a, recorta-a e esconde-a
+-- junto com o cartão: zero atraso ao arrastar o menu, sem polling.
+-- Só se o cartão tiver um UIListLayout/UIGrid direto (a estrela entraria no
+-- layout) é que se usa o modo "flutuante": um Frame por cima da janela, dentro
+-- do mesmo ScreenGui, que segue o cartão a cada frame.
 -- ==========================================
 task.spawn(function()
 	task.wait(0.8) -- deixa o WindUI acabar de montar as abas
@@ -763,35 +763,113 @@ task.spawn(function()
 		return
 	end
 
-	-- Contentor das estrelas DENTRO do ScreenGui do WindUI
-	for _, old in ipairs(windGui:GetChildren()) do
-		if old.Name == "EclipseStars" then
-			old:Destroy()
+	local function hasLayout(inst: Instance): boolean
+		for _, c in ipairs(inst:GetChildren()) do
+			if c:IsA("UIGridStyleLayout") then
+				return true
+			end
 		end
+		return false
 	end
 
-	local overlay = Instance.new("Frame")
-	overlay.Name = "EclipseStars"
-	overlay.BackgroundTransparency = 1
-	overlay.BorderSizePixel = 0
-	overlay.Active = false
-	overlay.Size = UDim2.fromScale(1, 1)
-	overlay.ZIndex = 9999
-	overlay.Parent = windGui
+	-- Modo principal: estrela filha do cartão (sem atraso ao mexer no menu)
+	local function attachStar(card: GuiObject, star: TextButton): boolean
+		if hasLayout(card) then
+			return false
+		end
 
-	-- Sonda 100x100 na origem local: dá a origem e a escala reais do ScreenGui
-	-- (cobre qualquer inset/UIScale) para converter posições absolutas em locais.
-	local probe = Instance.new("Frame")
-	probe.Name = "Probe"
-	probe.BackgroundTransparency = 1
-	probe.BorderSizePixel = 0
-	probe.Active = false
-	probe.Position = UDim2.fromOffset(0, 0)
-	probe.Size = UDim2.fromOffset(100, 100)
-	probe.ZIndex = 9999
-	probe.Parent = overlay
+		for _, c in ipairs(card:GetChildren()) do
+			if c.Name == "FavStarHost" then
+				c:Destroy()
+			end
+		end
 
-	local stars = {}
+		-- Frame transparente do tamanho do cartão (sem layout, não bloqueia cliques)
+		local wrap = Instance.new("Frame")
+		wrap.Name = "FavStarHost"
+		wrap.BackgroundTransparency = 1
+		wrap.BorderSizePixel = 0
+		wrap.Active = false
+		wrap.Size = UDim2.fromScale(1, 1)
+		wrap.ZIndex = 100
+		wrap.Parent = card
+
+		-- Sonda 100x100 só para medir a escala local (UIScale) deste cartão
+		local probe = Instance.new("Frame")
+		probe.Name = "Probe"
+		probe.BackgroundTransparency = 1
+		probe.BorderSizePixel = 0
+		probe.Active = false
+		probe.Size = UDim2.fromOffset(100, 100)
+		probe.ZIndex = 100
+		probe.Parent = wrap
+
+		star.AnchorPoint = Vector2.new(0.5, 0.5)
+		star.ZIndex = 101
+		star.Visible = true
+		star.Parent = wrap
+
+		local function layout()
+			local k = probe.AbsoluteSize.X / 100
+			local h = card.AbsoluteSize.Y
+			if k <= 0 or h < 8 then
+				return
+			end
+			local d = h * 0.56 / k
+			star.Size = UDim2.fromOffset(d, d)
+			star.Position = UDim2.new(1, -(h / k), 0.5, 0) -- à esquerda do ícone do botão
+		end
+
+		layout()
+		card:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+		probe:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+		task.delay(0.5, layout)
+		task.delay(1.5, layout)
+		return true
+	end
+
+	-- Modo flutuante (só se algum cartão tiver layout direto)
+	local floating = {}
+	local overlay: Frame? = nil
+	local floatProbe: Frame? = nil
+
+	local function ensureOverlay()
+		if overlay then
+			return
+		end
+		for _, old in ipairs(windGui:GetChildren()) do
+			if old.Name == "EclipseStars" then
+				old:Destroy()
+			end
+		end
+
+		local ov = Instance.new("Frame")
+		ov.Name = "EclipseStars"
+		ov.BackgroundTransparency = 1
+		ov.BorderSizePixel = 0
+		ov.Active = false
+		ov.Size = UDim2.fromScale(1, 1)
+		ov.ZIndex = 9999
+		ov.Parent = windGui
+
+		-- Sonda 100x100 na origem local: dá a origem e a escala reais do ScreenGui
+		local pr = Instance.new("Frame")
+		pr.Name = "Probe"
+		pr.BackgroundTransparency = 1
+		pr.BorderSizePixel = 0
+		pr.Active = false
+		pr.Position = UDim2.fromOffset(0, 0)
+		pr.Size = UDim2.fromOffset(100, 100)
+		pr.ZIndex = 9999
+		pr.Parent = ov
+
+		overlay = ov
+		floatProbe = pr
+	end
+
+	local attachedCount = 0
+	local warnedFloating = false
+
 	for _, e in ipairs(entries) do
 		local fKey = getFavKey(e.game, e.name)
 
@@ -805,9 +883,6 @@ task.spawn(function()
 		star.Text = "★"
 		star.TextScaled = true
 		star.TextColor3 = (favoritesData[fKey] ~= nil) and STAR_ON or STAR_OFF
-		star.ZIndex = 10000
-		star.Visible = false
-		star.Parent = overlay
 
 		-- chamado por setFavorite (também quando removes na aba Favoritos)
 		FavStarRefresh[fKey] = function()
@@ -819,71 +894,93 @@ task.spawn(function()
 			setFavorite(e.game, e.name, e.url, favoritesData[fKey] == nil)
 		end)
 
-		table.insert(stars, { card = e.card, star = star })
+		if attachStar(e.card, star) then
+			attachedCount += 1
+		else
+			if not warnedFloating then
+				warnedFloating = true
+				local kinds = {}
+				for _, c in ipairs(e.card:GetChildren()) do
+					table.insert(kinds, c.ClassName)
+				end
+				warn("[Eclipse Stars] Cartão com layout direto (" .. table.concat(kinds, ", ") .. ") -> modo flutuante.")
+			end
+			ensureOverlay()
+			star.ZIndex = 10000
+			star.Visible = false
+			star.Parent = overlay
+			table.insert(floating, { card = e.card, star = star })
+		end
 	end
 
-	-- Posiciona cada estrela sobre o seu cartão (e esconde se o cartão não se vê)
-	local function updateStar(card: GuiObject, star: TextButton)
-		local size = card.AbsoluteSize
-		local pos = card.AbsolutePosition
-		if not windGui.Enabled or size.X < 8 or size.Y < 8 then
-			star.Visible = false
-			return
-		end
+	if #floating > 0 and overlay and floatProbe then
+		local ov: Frame = overlay
+		local pr: Frame = floatProbe
 
-		local d = size.Y * 0.56 -- tamanho da estrela (em pixels absolutos)
-		local cx = pos.X + size.X - size.Y * 1.0 -- à esquerda do ícone do botão
-		local cy = pos.Y + size.Y * 0.5
-		local half = d / 2
+		-- Mede um cartão (em pixels absolutos): visível?, tamanho, centro da estrela
+		local function measure(card: GuiObject): (boolean, number, number, number)
+			local size = card.AbsoluteSize
+			local pos = card.AbsolutePosition
+			if not windGui.Enabled or size.X < 8 or size.Y < 8 then
+				return false, 0, 0, 0
+			end
 
-		local node: Instance? = card
-		while node and node ~= windGui do
-			if node:IsA("GuiObject") then
-				if not node.Visible then
-					star.Visible = false
-					return
-				end
-				if node ~= card and (node.ClipsDescendants or node:IsA("ScrollingFrame")) then
-					local p, s = node.AbsolutePosition, node.AbsoluteSize
-					if cx - half < p.X - 1 or cx + half > p.X + s.X + 1 or cy - half < p.Y - 1 or cy + half > p.Y + s.Y + 1 then
-						star.Visible = false
-						return
+			local d = size.Y * 0.56
+			local cx = pos.X + size.X - size.Y * 1.0
+			local cy = pos.Y + size.Y * 0.5
+			local half = d / 2
+
+			local node: Instance? = card
+			while node and node ~= windGui do
+				if node:IsA("GuiObject") then
+					if not node.Visible then
+						return false, 0, 0, 0
+					end
+					if node ~= card and (node.ClipsDescendants or node:IsA("ScrollingFrame")) then
+						local p, s = node.AbsolutePosition, node.AbsoluteSize
+						if cx - half < p.X - 1 or cx + half > p.X + s.X + 1 or cy - half < p.Y - 1 or cy + half > p.Y + s.Y + 1 then
+							return false, 0, 0, 0
+						end
 					end
 				end
+				node = node.Parent
 			end
-			node = node.Parent
-		end
-		if node ~= windGui then
-			star.Visible = false
-			return
-		end
-
-		-- absoluto -> local do ScreenGui
-		local o = probe.AbsolutePosition
-		local k = probe.AbsoluteSize.X / 100
-		if k <= 0 then
-			star.Visible = false
-			return
+			if node ~= windGui then
+				return false, 0, 0, 0
+			end
+			return true, d, cx, cy
 		end
 
-		star.Size = UDim2.fromOffset(d / k, d / k)
-		star.Position = UDim2.fromOffset((cx - o.X) / k, (cy - o.Y) / k)
-		star.Visible = true
+		local conn: RBXScriptConnection
+		conn = RunService.RenderStepped:Connect(function()
+			if not windGui.Parent then -- WindUI foi destruído
+				conn:Disconnect()
+				ov:Destroy()
+				return
+			end
+
+			-- 1) lê tudo, 2) escreve tudo (evita misturar leituras com escritas)
+			local o = pr.AbsolutePosition
+			local k = pr.AbsoluteSize.X / 100
+			local results = {}
+			for i, s in ipairs(floating) do
+				local vis, d, cx, cy = measure(s.card)
+				results[i] = { vis, d, cx, cy }
+			end
+			for i, s in ipairs(floating) do
+				local r = results[i]
+				if r[1] and k > 0 then
+					s.star.Size = UDim2.fromOffset(r[2] / k, r[2] / k)
+					s.star.Position = UDim2.fromOffset((r[3] - o.X) / k, (r[4] - o.Y) / k)
+					s.star.Visible = true
+				else
+					s.star.Visible = false
+				end
+			end
+		end)
 	end
 
-	local conn: RBXScriptConnection
-	conn = RunService.RenderStepped:Connect(function()
-		if not windGui.Parent then -- WindUI foi destruído
-			conn:Disconnect()
-			overlay:Destroy()
-			return
-		end
-		for _, s in ipairs(stars) do
-			updateStar(s.card, s.star)
-		end
-	end)
-
-	log("Estrelas de favorito prontas: " .. #stars)
+	log("Estrelas de favorito prontas: " .. attachedCount .. " coladas ao cartão, " .. #floating .. " flutuantes")
 end)
 
 -- ==========================================
