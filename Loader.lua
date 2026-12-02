@@ -412,17 +412,41 @@ end
 local SettingsTab = Window:Tab({ Title = "Configurações", Icon = "settings" })
 local AutoExecSection = SettingsTab:Section({ Title = "Auto Execute" })
 
-AutoExecSection:Paragraph({
-	Title = "Injeção Automática",
-	Desc = "Escolhe um script para ser injetado automaticamente quando entrares no jogo correspondente.",
+local autoStatus = AutoExecSection:Paragraph({
+	Title = "Estado: Desativado",
+	Desc = "Nenhum script selecionado. Escolhe um abaixo para ser injetado ao entrares no jogo correspondente.",
 })
 
+local autoToggle = nil
+local autoReady = false -- ignora callbacks automáticos durante a criação da UI
+task.delay(0.5, function()
+	autoReady = true
+end)
+
+local function refreshAutoStatus()
+	local hasScript = autoExecData.script ~= "None"
+	local on = autoExecData.enabled and hasScript
+	pcall(function()
+		autoStatus:SetTitle(on and "Estado: Ativo" or "Estado: Desativado")
+		if hasScript then
+			autoStatus:SetDesc(tostring(autoExecData.script) .. "  ·  " .. tostring(autoExecData.game))
+		else
+			autoStatus:SetDesc(
+				"Nenhum script selecionado. Escolhe um abaixo para ser injetado ao entrares no jogo correspondente."
+			)
+		end
+	end)
+end
+
 AutoExecSection:Dropdown({
-	Title = "Selecionar Script",
-	Desc = "Seleciona 'None' para desativar.",
+	Title = "Script",
+	Desc = "Escolhe o script. 'None' remove a seleção.",
 	Values = AutoExecOptions,
 	Value = currentDisplay,
 	Callback = function(option)
+		if not autoReady then
+			return
+		end
 		if option == "None" then
 			autoExecData.enabled = false
 			autoExecData.game = "None"
@@ -440,8 +464,39 @@ AutoExecSection:Dropdown({
 			end
 		end
 		saveAutoExec()
+		refreshAutoStatus()
+		if autoToggle then
+			pcall(function()
+				autoToggle:Set(autoExecData.enabled)
+			end)
+		end
 	end,
 })
+
+autoToggle = AutoExecSection:Toggle({
+	Title = "Ativar Auto Execute",
+	Desc = "Injeta o script escolhido automaticamente neste jogo.",
+	Value = (autoExecData.enabled and autoExecData.script ~= "None") and true or false,
+	Callback = function(state)
+		if not autoReady then
+			return
+		end
+		if state and autoExecData.script == "None" then
+			notify("Eclipse", "Escolhe primeiro um script.")
+			if autoToggle then
+				pcall(function()
+					autoToggle:Set(false)
+				end)
+			end
+			return
+		end
+		autoExecData.enabled = state
+		saveAutoExec()
+		refreshAutoStatus()
+	end,
+})
+
+refreshAutoStatus()
 
 -- ==========================================
 -- 8. SISTEMA DE KEYBIND (dentro de Configurações)
@@ -528,29 +583,135 @@ local function toggleLoader()
 	setLoaderVisible(not isLoaderOpen)
 end
 
-local KeybindSection = SettingsTab:Section({ Title = "Keybind & Interface" })
+local KeybindSection = SettingsTab:Section({ Title = "Interface" })
 
-local keyStatusLabel = KeybindSection:Paragraph({
-	Title = "Tecla atual: " .. currentToggleKey.Name,
-	Desc = "Pressiona esta tecla em qualquer momento para abrir ou fechar o menu.",
-})
+local captureBtn = nil
 
-local captureBtn = KeybindSection:Button({
-	Title = "Alterar Tecla do Loader",
-	Desc = "Clica aqui e depois pressiona a nova tecla no teu teclado.",
+local function refreshKeyUI()
+	if captureBtn then
+		pcall(function()
+			captureBtn:SetTitle("Tecla do menu: " .. currentToggleKey.Name)
+		end)
+	end
+end
+
+captureBtn = KeybindSection:Button({
+	Title = "Tecla do menu: " .. currentToggleKey.Name,
+	Desc = "Clica aqui e pressiona a nova tecla. Abre e fecha o menu em qualquer momento.",
 	Icon = "keyboard",
 	Callback = function()
 		captureActive = true
-		keyStatusLabel:SetTitle("Tecla atual: " .. currentToggleKey.Name .. " (Aguardando...)")
-		captureBtn:SetTitle("Aguardando tecla...")
-		notify("Eclipse", "Pressiona a tecla desejada para definir como toggle.")
+		if captureBtn then
+			pcall(function()
+				captureBtn:SetTitle("Pressiona uma tecla...")
+			end)
+		end
+		notify("Eclipse", "Pressiona a tecla desejada para abrir/fechar o menu.")
 	end,
 })
 
-local function refreshKeyUI()
-	keyStatusLabel:SetTitle("Tecla atual: " .. currentToggleKey.Name)
-	captureBtn:SetTitle("Alterar Tecla do Loader")
+KeybindSection:Button({
+	Title = "Repor tecla padrão (Insert)",
+	Desc = "Volta à tecla original do menu.",
+	Icon = "rotate-ccw",
+	Callback = function()
+		captureActive = false
+		currentToggleKey = Enum.KeyCode.Insert
+		saveKeybind()
+		refreshKeyUI()
+		notify("Eclipse", "Tecla do menu: Insert")
+	end,
+})
+
+-- ==========================================
+-- CONTA, COMUNIDADE E DADOS (Configurações)
+-- ==========================================
+local function copyText(text: string, okMsg: string)
+	local fn = setclipboard or toclipboard
+	if fn then
+		pcall(fn, text)
+		notify("Eclipse", okMsg)
+	else
+		notify("Eclipse", "O teu executor não suporta copiar para a área de transferência.")
+	end
 end
+
+local maskedKey = (#userKey <= 4) and string.rep("*", #userKey) or (string.sub(userKey, 1, 4) .. "****")
+local shortHwid = (#hwid > 14) and (string.sub(hwid, 1, 14) .. "...") or hwid
+
+local AccountSection = SettingsTab:Section({ Title = "Conta & Comunidade" })
+
+AccountSection:Paragraph({
+	Title = "Acesso validado",
+	Desc = "Key: " .. maskedKey .. "\nDispositivo: " .. shortHwid,
+	Buttons = {
+		{
+			Title = "Copiar HWID",
+			Icon = "copy",
+			Callback = function()
+				copyText(hwid, "HWID copiado.")
+			end,
+		},
+	},
+})
+
+AccountSection:Paragraph({
+	Title = "Discord",
+	Desc = "Suporte, novidades e pedidos de scripts.",
+	Buttons = {
+		{
+			Title = "Copiar convite",
+			Icon = "link",
+			Callback = function()
+				copyText("https://discord.gg/76tHHGBrfz", "Convite do Discord copiado.")
+			end,
+		},
+	},
+})
+
+local DataSection = SettingsTab:Section({ Title = "Dados" })
+
+DataSection:Paragraph({
+	Title = "Cache e favoritos",
+	Desc = "Limpar a cache obriga a descarregar os scripts de novo na próxima execução.",
+	Buttons = {
+		{
+			Title = "Limpar cache de scripts",
+			Icon = "refresh-cw",
+			Callback = function()
+				for k in pairs(FetchedCache) do
+					FetchedCache[k] = nil
+				end
+				notify("Eclipse", "Cache de scripts limpa.")
+			end,
+		},
+		{
+			Title = "Remover todos os favoritos",
+			Icon = "trash-2",
+			Variant = "Secondary",
+			Callback = function()
+				local keys = {}
+				for k in pairs(favoritesData) do
+					table.insert(keys, k)
+				end
+				if #keys == 0 then
+					notify("Eclipse", "Não tens favoritos.")
+					return
+				end
+				for _, k in ipairs(keys) do
+					favoritesData[k] = nil
+					local repaint = FavStarRefresh[k]
+					if repaint then
+						repaint()
+					end
+				end
+				saveFavorites()
+				refreshFavoritesUI()
+				notify("Eclipse", "Favoritos removidos.")
+			end,
+		},
+	},
+})
 
 UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 	if input.KeyCode == Enum.KeyCode.Unknown then
