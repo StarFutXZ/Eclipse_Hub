@@ -625,7 +625,29 @@ end
 -- próprio WindUI criou para as abas (Tab.UIElements.Main), descobrimos o
 -- contentor REAL da lista (ancestral comum entre "Configurações" e o 1º jogo)
 -- e só depois inserimos os nossos elementos nesse mesmo contentor.
+--
+-- O botão "Pesquisar" é um CLONE de uma aba-molde do próprio WindUI
+-- (ícone "search" + fonte + estilo iguais às outras). A aba-molde fica escondida.
+-- A caixa de pesquisa esconde-se sempre que clicas noutro item da sidebar.
 -- ==========================================
+
+-- Aba-molde: só serve para o WindUI desenhar o ícone/fonte/estilo certos.
+local SearchHelperMain: GuiObject? = nil
+do
+	local okTab, tab = pcall(function()
+		return Window:Tab({ Title = "Pesquisar", Icon = "search" })
+	end)
+	if okTab and tab then
+		local okMain, main = pcall(function()
+			return tab.UIElements.Main
+		end)
+		if okMain and typeof(main) == "Instance" and main:IsA("GuiObject") then
+			SearchHelperMain = main
+			main.Visible = false -- esconde já, antes de ser desenhada
+		end
+	end
+end
+
 task.spawn(function()
 	task.wait(0.6) -- deixa o WindUI acabar de montar/animar a sidebar
 
@@ -729,52 +751,110 @@ task.spawn(function()
 		return a.idx < b.idx
 	end)
 
-	-- 4) Elementos novos, com a mesma largura das linhas do WindUI
+	-- Fonte/tamanho/cor de referência = texto de "Configurações"
+	local refLabel: TextLabel? = nil
+	for _, d in ipairs(settingsRow:GetDescendants()) do
+		if d:IsA("TextLabel") then
+			if d.Text == "Configurações" then
+				refLabel = d
+				break
+			end
+			refLabel = refLabel or d
+		end
+	end
+
 	local w = settingsRow.Size.X
 	if w.Scale == 0 and w.Offset == 0 then
 		w = UDim.new(1, -7)
 	end
 
-	local SearchButton = Instance.new("TextButton")
-	SearchButton.Name = "CustomSearchButton"
-	SearchButton.Size = UDim2.new(w.Scale, w.Offset, 0, 34)
-	SearchButton.AutoButtonColor = false
-	SearchButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	SearchButton.BackgroundTransparency = 0.93
-	SearchButton.BorderSizePixel = 0
-	SearchButton.Font = Enum.Font.GothamMedium
-	SearchButton.Text = "🔍  Pesquisar"
-	SearchButton.TextColor3 = Color3.fromRGB(235, 235, 240)
-	SearchButton.TextSize = 13
-	SearchButton.TextXAlignment = Enum.TextXAlignment.Left
-	SearchButton.Parent = list
+	-- 4) Botão "Pesquisar" = clone da aba-molde (igual às outras linhas)
+	local SearchButton: GuiObject
+	local ClickTarget: GuiButton
 
-	local btnPad = Instance.new("UIPadding")
-	btnPad.PaddingLeft = UDim.new(0, 10)
-	btnPad.Parent = SearchButton
-	local btnCorner = Instance.new("UICorner")
-	btnCorner.CornerRadius = UDim.new(0, 8)
-	btnCorner.Parent = SearchButton
+	local helperRow: GuiObject? = nil
+	if SearchHelperMain then
+		helperRow = rowOf(SearchHelperMain)
+	end
 
+	if helperRow then
+		helperRow.Visible = false -- a aba-molde original fica escondida
+		local clone = helperRow:Clone()
+		clone.Name = "CustomSearchButton"
+		clone.Visible = true
+		clone.Parent = list
+
+		-- O clone não tem os eventos do WindUI (não abre aba nenhuma);
+		-- pomos um botão invisível por cima só para detetar o clique.
+		local overlay = Instance.new("TextButton")
+		overlay.Name = "ClickArea"
+		overlay.BackgroundTransparency = 1
+		overlay.BorderSizePixel = 0
+		overlay.AutoButtonColor = false
+		overlay.Text = ""
+		overlay.Size = UDim2.fromScale(1, 1)
+		overlay.ZIndex = 1000
+		overlay.Parent = clone
+
+		SearchButton = clone
+		ClickTarget = overlay
+	else
+		-- Plano B: botão simples, sem emoji, com a fonte copiada de Configurações
+		local btn = Instance.new("TextButton")
+		btn.Name = "CustomSearchButton"
+		btn.Size = UDim2.new(w.Scale, w.Offset, 0, 34)
+		btn.AutoButtonColor = false
+		btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		btn.BackgroundTransparency = 0.93
+		btn.BorderSizePixel = 0
+		btn.Text = "Pesquisar"
+		btn.TextColor3 = Color3.fromRGB(235, 235, 240)
+		btn.TextSize = 14
+		btn.TextXAlignment = Enum.TextXAlignment.Left
+		if refLabel then
+			btn.FontFace = refLabel.FontFace
+			btn.TextSize = refLabel.TextSize
+			btn.TextColor3 = refLabel.TextColor3
+		end
+		btn.Parent = list
+
+		local btnPad = Instance.new("UIPadding")
+		btnPad.PaddingLeft = UDim.new(0, 12)
+		btnPad.Parent = btn
+		local btnCorner = Instance.new("UICorner")
+		btnCorner.CornerRadius = UDim.new(0, 8)
+		btnCorner.Parent = btn
+
+		SearchButton = btn
+		ClickTarget = btn
+	end
+
+	-- Caixa de pesquisa (escondida por defeito), com a mesma fonte das abas
 	local SearchBox = Instance.new("TextBox")
 	SearchBox.Name = "CustomSidebarSearch"
 	SearchBox.Size = UDim2.new(w.Scale, w.Offset, 0, 34)
 	SearchBox.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
 	SearchBox.BackgroundTransparency = 0.2
 	SearchBox.BorderSizePixel = 0
-	SearchBox.Font = Enum.Font.Gotham
 	SearchBox.PlaceholderText = "Pesquisar jogo..."
 	SearchBox.PlaceholderColor3 = Color3.fromRGB(145, 145, 155)
 	SearchBox.Text = ""
 	SearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-	SearchBox.TextSize = 13
+	SearchBox.TextSize = 14
 	SearchBox.TextXAlignment = Enum.TextXAlignment.Left
 	SearchBox.ClearTextOnFocus = false
 	SearchBox.Visible = false
+	if refLabel then
+		SearchBox.FontFace = refLabel.FontFace
+		SearchBox.TextSize = refLabel.TextSize
+		SearchBox.TextColor3 = refLabel.TextColor3
+	else
+		SearchBox.Font = Enum.Font.Gotham
+	end
 	SearchBox.Parent = list
 
 	local boxPad = Instance.new("UIPadding")
-	boxPad.PaddingLeft = UDim.new(0, 10)
+	boxPad.PaddingLeft = UDim.new(0, 12)
 	boxPad.PaddingRight = UDim.new(0, 8)
 	boxPad.Parent = SearchBox
 	local boxCorner = Instance.new("UICorner")
@@ -805,21 +885,56 @@ task.spawn(function()
 		end
 	end
 
-	SearchButton.MouseButton1Click:Connect(function()
-		SearchBox.Visible = not SearchBox.Visible
+	-- Fecha a pesquisa: esconde a caixa, limpa o texto e mostra todos os jogos outra vez
+	local function closeSearch()
+		if not SearchBox.Visible then
+			return
+		end
+		SearchBox:ReleaseFocus()
+		SearchBox.Visible = false
+		SearchBox.Text = ""
+		applyFilter("")
+	end
+
+	ClickTarget.Activated:Connect(function()
 		if SearchBox.Visible then
+			closeSearch()
+		else
+			SearchBox.Visible = true
 			task.defer(function()
 				SearchBox:CaptureFocus()
 			end)
-		else
-			SearchBox.Text = ""
-			applyFilter("")
 		end
 	end)
 
 	SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
 		applyFilter(SearchBox.Text)
 	end)
+
+	-- 7) Clicar em QUALQUER outro item da sidebar (Favoritos, Configurações, jogos...) fecha a pesquisa
+	local function hookRow(row: GuiObject)
+		if row:IsA("GuiButton") then
+			row.Activated:Connect(closeSearch)
+		else
+			row.InputBegan:Connect(function(input: InputObject)
+				if
+					input.UserInputType == Enum.UserInputType.MouseButton1
+					or input.UserInputType == Enum.UserInputType.Touch
+				then
+					closeSearch()
+				end
+			end)
+		end
+		for _, d in ipairs(row:GetDescendants()) do
+			if d:IsA("GuiButton") then
+				d.Activated:Connect(closeSearch)
+			end
+		end
+	end
+
+	for _, s in ipairs(snapshot) do
+		hookRow(s.obj)
+	end
 
 	log("Pesquisa da sidebar pronta.")
 end)
