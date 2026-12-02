@@ -5,7 +5,32 @@ local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
 local player = game.Players.LocalPlayer
 
-local function notify(title, text)
+-- WindUI carregado logo no início, para as notificações terem o mesmo visual do loader
+local WindUI: any = nil
+do
+	local okLib, lib = pcall(function()
+		return loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+	end)
+	if okLib and lib then
+		WindUI = lib
+	end
+end
+
+local function notify(title, text, icon)
+	if WindUI then
+		local ok = pcall(function()
+			WindUI:Notify({
+				Title = title,
+				Content = text,
+				Icon = icon or "moon",
+				Duration = 4,
+			})
+		end)
+		if ok then
+			return
+		end
+	end
+	-- Plano B: notificação padrão do Roblox
 	pcall(function()
 		game.StarterGui:SetCore("SendNotification", { Title = title, Text = text, Duration = 5 })
 	end)
@@ -151,7 +176,6 @@ end
 -- ==========================================
 -- 3. WINDUI LOADER
 -- ==========================================
-local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 if not WindUI then
 	return warn("[Eclipse Hub] WindUI falhou.")
 end
@@ -292,10 +316,10 @@ local function setFavorite(gameName, scriptName, url, state)
 
 	if state then
 		favoritesData[fKey] = { game = gameName, name = scriptName, url = url }
-		notify("Eclipse", "Adicionado aos Favoritos: " .. scriptName)
+		notify("Favoritos", "Adicionado: " .. scriptName, "star")
 	else
 		favoritesData[fKey] = nil
-		notify("Eclipse", "Removido dos Favoritos: " .. scriptName)
+		notify("Favoritos", "Removido: " .. scriptName, "trash-2")
 	end
 	saveFavorites()
 	local repaint = FavStarRefresh[fKey]
@@ -629,96 +653,6 @@ KeybindSection:Button({
 		refreshKeyUI()
 		notify("Eclipse", "Tecla do menu: Insert")
 	end,
-})
-
--- ==========================================
--- CONTA, COMUNIDADE E DADOS (Configurações)
--- ==========================================
-local function copyText(text: string, okMsg: string)
-	local fn = setclipboard or toclipboard
-	if fn then
-		pcall(fn, text)
-		notify("Eclipse", okMsg)
-	else
-		notify("Eclipse", "O teu executor não suporta copiar para a área de transferência.")
-	end
-end
-
-local maskedKey = (#userKey <= 4) and string.rep("*", #userKey) or (string.sub(userKey, 1, 4) .. "****")
-local shortHwid = (#hwid > 14) and (string.sub(hwid, 1, 14) .. "...") or hwid
-
-local AccountSection = SettingsTab:Section({ Title = "Conta & Comunidade" })
-
-AccountSection:Paragraph({
-	Title = "Acesso validado",
-	Desc = "Key: " .. maskedKey .. "\nDispositivo: " .. shortHwid,
-	Buttons = {
-		{
-			Title = "Copiar HWID",
-			Icon = "copy",
-			Callback = function()
-				copyText(hwid, "HWID copiado.")
-			end,
-		},
-	},
-})
-
-AccountSection:Paragraph({
-	Title = "Discord",
-	Desc = "Suporte, novidades e pedidos de scripts.",
-	Buttons = {
-		{
-			Title = "Copiar convite",
-			Icon = "link",
-			Callback = function()
-				copyText("https://discord.gg/76tHHGBrfz", "Convite do Discord copiado.")
-			end,
-		},
-	},
-})
-
-local DataSection = SettingsTab:Section({ Title = "Dados" })
-
-DataSection:Paragraph({
-	Title = "Cache e favoritos",
-	Desc = "Limpar a cache obriga a descarregar os scripts de novo na próxima execução.",
-	Buttons = {
-		{
-			Title = "Limpar cache de scripts",
-			Icon = "refresh-cw",
-			Callback = function()
-				for k in pairs(FetchedCache) do
-					FetchedCache[k] = nil
-				end
-				notify("Eclipse", "Cache de scripts limpa.")
-			end,
-		},
-		{
-			Title = "Remover todos os favoritos",
-			Icon = "trash-2",
-			Variant = "Secondary",
-			Callback = function()
-				local keys = {}
-				for k in pairs(favoritesData) do
-					table.insert(keys, k)
-				end
-				if #keys == 0 then
-					notify("Eclipse", "Não tens favoritos.")
-					return
-				end
-				for _, k in ipairs(keys) do
-					favoritesData[k] = nil
-					local repaint = FavStarRefresh[k]
-					if repaint then
-						repaint()
-					end
-				end
-				saveFavorites()
-				refreshFavoritesUI()
-				notify("Eclipse", "Favoritos removidos.")
-			end,
-		},
-	},
 })
 
 UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
