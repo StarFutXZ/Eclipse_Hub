@@ -242,6 +242,8 @@ end
 
 -- ==========================================
 -- 6. SISTEMA DE FAVORITOS (1ª ABA)
+--    Favoritar: interruptor "Favorito" por baixo de cada script, na aba do jogo.
+--    Gerir: aba Favoritos (botões Executar / Remover).
 -- ==========================================
 local FavsFile = "EclipseHub_Favs.json"
 local favoritesData = {}
@@ -276,10 +278,11 @@ FavTab:Paragraph({
 	Desc = "Na aba de um jogo, clica na estrela ★ à direita do script. Fica amarela e o script aparece aqui.",
 })
 
-local FavStarRefresh = {}
+local FavStarRefresh = {} -- fKey -> função que repinta a estrela desse script (ver secção 9B)
 local favSection = nil
 local refreshFavoritesUI: () -> () = function() end
 
+-- Idempotente: define o estado pedido; se já for esse, não faz nada.
 local function setFavorite(gameName, scriptName, url, state)
 	local fKey = getFavKey(gameName, scriptName)
 	local isFav = favoritesData[fKey] ~= nil
@@ -320,7 +323,7 @@ refreshFavoritesUI = function()
 	if #keys == 0 then
 		favSection:Paragraph({
 			Title = "Vazio",
-			Desc = "Ainda não tens favoritos. Liga a estrela ★ num script, na aba do jogo.",
+			Desc = "Ainda não tens favoritos. Liga o interruptor Favorito num script, na aba do jogo.",
 		})
 		return
 	end
@@ -566,6 +569,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 		return
 	end
 
+	-- Não alterna o menu enquanto estiveres a escrever numa caixa de texto (ex.: pesquisa)
 	if input.KeyCode == currentToggleKey and not UserInputService:GetFocusedTextBox() then
 		toggleLoader()
 	end
@@ -617,6 +621,7 @@ for _, gameName in ipairs(Games) do
 					end)
 				end,
 			})
+
 		end
 	else
 		Tab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
@@ -624,16 +629,24 @@ for _, gameName in ipairs(Games) do
 end
 
 -- ==========================================
--- 9B. ESTRELAS DE FAVORITO (★ centrada verticalmente à esquerda do ícone)
+-- 9B. ESTRELAS DE FAVORITO (★ à direita de cada script, nas abas dos jogos)
+--
+-- O WindUI não deixa meter um 2º botão dentro do cartão de um Button, e mexer
+-- nos frames internos dele estraga o layout. Por isso as estrelas vivem num
+-- ScreenGui próprio, POR CIMA da janela, e seguem a posição de cada cartão
+-- (AbsolutePosition/AbsoluteSize) a cada frame. Escondem-se sozinhas quando o
+-- cartão não está visível (outra aba, scroll, janela fechada).
 -- ==========================================
 task.spawn(function()
-	task.wait(0.8)
+	task.wait(0.8) -- deixa o WindUI acabar de montar as abas
 
+	local RunService = game:GetService("RunService")
 	local TweenService = game:GetService("TweenService")
 
 	local STAR_OFF = Color3.fromRGB(150, 150, 160)
 	local STAR_ON = Color3.fromRGB(255, 200, 40)
 
+	-- ScreenGui do WindUI
 	local found: ScreenGui? = nil
 	local okM, settingsMain = pcall(function()
 		return SettingsTab.UIElements.Main
@@ -650,6 +663,7 @@ task.spawn(function()
 	end
 	local windGui: ScreenGui = found
 
+	-- Índice de todos os TextLabels da GUI por texto
 	local labelsByText: { [string]: { TextLabel } } = {}
 	for _, d in ipairs(windGui:GetDescendants()) do
 		if d:IsA("TextLabel") and d.Text ~= "" then
@@ -662,10 +676,10 @@ task.spawn(function()
 		end
 	end
 
-	local function getScrollContainer(inst: Instance): ScrollingFrame?
-		local node: Instance? = inst.Parent
-		while node and node ~= windGui do
-			if node:IsA("ScrollingFrame") then
+	local function commonAncestor(a: Instance, b: Instance): Instance?
+		local node: Instance? = a
+		while node do
+			if b:IsDescendantOf(node) then
 				return node
 			end
 			node = node.Parent
@@ -673,9 +687,19 @@ task.spawn(function()
 		return nil
 	end
 
-	local function getCardForLabel(scroll: ScrollingFrame, lbl: TextLabel): GuiObject?
-		local node: Instance? = lbl
-		while node and node.Parent ~= scroll do
+	local function depthOf(inst: Instance): number
+		local n = 0
+		local node = inst.Parent
+		while node do
+			n += 1
+			node = node.Parent
+		end
+		return n
+	end
+
+	local function childOf(container: Instance, inst: Instance): GuiObject?
+		local node: Instance? = inst
+		while node and node.Parent ~= container do
 			node = node.Parent
 		end
 		if node and node:IsA("GuiObject") then
@@ -684,66 +708,42 @@ task.spawn(function()
 		return nil
 	end
 
-	local attachedCount = 0
+	-- Encontra o cartão de cada script (o mais "dentro" da aba do próprio jogo)
+	local entries = {}
 	local usedCards: { [Instance]: boolean } = {}
 
 	for _, gName in ipairs(Games) do
 		local headers = labelsByText[gName .. " :: Scripts"]
 		local header = headers and headers[1]
-		local headerScroll = header and getScrollContainer(header)
-		local headerCard = (header and headerScroll) and getCardForLabel(headerScroll, header) or nil
 		local scripts = GameScripts[gName]
 
 		if scripts then
 			for _, info in ipairs(scripts) do
 				local bestCard: GuiObject? = nil
+				local bestDepth = -1
 
-				for _, cand in ipairs(labelsByText[info.name] or {}) do
-					local sc = getScrollContainer(cand)
-					if sc and (not headerScroll or sc == headerScroll) then
-						local card = getCardForLabel(sc, cand)
-						if card and card ~= headerCard and card.AbsoluteSize.Y >= 24 and not usedCards[card] then
-							bestCard = card
-							break
+				if header then
+					for _, cand in ipairs(labelsByText[info.name] or {}) do
+						local lst = commonAncestor(header, cand)
+						if lst and cand ~= header then
+							local card = childOf(lst, cand)
+							local headerCard = childOf(lst, header)
+							if card and card ~= headerCard and not usedCards[card] then
+								local dep = depthOf(lst)
+								if dep > bestDepth then
+									bestDepth = dep
+									bestCard = card
+								end
+							end
 						end
 					end
 				end
 
 				if bestCard then
 					usedCards[bestCard] = true
-					local fKey = getFavKey(gName, info.name)
-
-					local oldStar = bestCard:FindFirstChild("FavStar")
-					if oldStar then
-						oldStar:Destroy()
-					end
-
-					local star = Instance.new("TextButton")
-					star.Name = "FavStar"
-					star.AnchorPoint = Vector2.new(0.5, 0.5)
-					star.Position = UDim2.new(1, -38, 0.5, 0)
-					star.Size = UDim2.fromOffset(20, 20)
-					star.BackgroundTransparency = 1
-					star.BorderSizePixel = 0
-					star.AutoButtonColor = false
-					star.Font = Enum.Font.GothamBold
-					star.Text = "★"
-					star.TextSize = 18
-					star.TextColor3 = (favoritesData[fKey] ~= nil) and STAR_ON or STAR_OFF
-					star.ZIndex = 15
-					star.Parent = bestCard
-
-					FavStarRefresh[fKey] = function()
-						local on = favoritesData[fKey] ~= nil
-						TweenService:Create(star, TweenInfo.new(0.15), { TextColor3 = on and STAR_ON or STAR_OFF }):Play()
-					end
-
-					star.Activated:Connect(function()
-						setFavorite(gName, info.name, info.url, favoritesData[fKey] == nil)
-					end)
-
-					attachedCount += 1
+					table.insert(entries, { game = gName, name = info.name, url = info.url, card = bestCard })
 				else
+					-- Plano B: botão normal no fim da aba, para nunca ficares sem poder favoritar
 					warn("[Eclipse Stars] Cartão não encontrado para: " .. info.name .. " (" .. gName .. ")")
 					local fKey = getFavKey(gName, info.name)
 					GameTabs[gName]:Button({
@@ -758,12 +758,132 @@ task.spawn(function()
 		end
 	end
 
-	log("Estrelas de favorito prontas: " .. attachedCount)
+	if #entries == 0 then
+		return
+	end
+
+	-- ScreenGui próprio, por cima do WindUI e com as mesmas definições de inset
+	local host = windGui.Parent
+	if host then
+		for _, old in ipairs(host:GetChildren()) do
+			if old.Name == "EclipseStars" then
+				old:Destroy()
+			end
+		end
+	end
+
+	local overlay = Instance.new("ScreenGui")
+	overlay.Name = "EclipseStars"
+	overlay.ResetOnSpawn = false
+	overlay.DisplayOrder = windGui.DisplayOrder + 1
+	overlay.IgnoreGuiInset = windGui.IgnoreGuiInset
+	overlay.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	pcall(function()
+		overlay.ScreenInsets = windGui.ScreenInsets
+	end)
+	overlay.Parent = host
+
+	local stars = {}
+	for _, e in ipairs(entries) do
+		local fKey = getFavKey(e.game, e.name)
+
+		local star = Instance.new("TextButton")
+		star.Name = "FavStar"
+		star.AnchorPoint = Vector2.new(0.5, 0.5)
+		star.BackgroundTransparency = 1
+		star.BorderSizePixel = 0
+		star.AutoButtonColor = false
+		star.Font = Enum.Font.GothamBold
+		star.Text = "★"
+		star.TextScaled = true
+		star.TextColor3 = (favoritesData[fKey] ~= nil) and STAR_ON or STAR_OFF
+		star.ZIndex = 10
+		star.Visible = false
+		star.Parent = overlay
+
+		-- chamado por setFavorite (também quando removes na aba Favoritos)
+		FavStarRefresh[fKey] = function()
+			local on = favoritesData[fKey] ~= nil
+			TweenService:Create(star, TweenInfo.new(0.15), { TextColor3 = on and STAR_ON or STAR_OFF }):Play()
+		end
+
+		star.Activated:Connect(function()
+			setFavorite(e.game, e.name, e.url, favoritesData[fKey] == nil)
+		end)
+
+		table.insert(stars, { card = e.card, star = star })
+	end
+
+	-- Posiciona cada estrela sobre o seu cartão (e esconde se o cartão não se vê)
+	local function updateStar(card: GuiObject, star: TextButton)
+		local size = card.AbsoluteSize
+		local pos = card.AbsolutePosition
+		if not windGui.Enabled or size.X < 8 or size.Y < 8 then
+			star.Visible = false
+			return
+		end
+
+		local d = size.Y * 0.5 -- tamanho da estrela
+		local cx = pos.X + size.X - size.Y * 1.0 -- à esquerda do ícone do botão
+		local cy = pos.Y + size.Y * 0.5
+		local half = d / 2
+
+		local node: Instance? = card
+		while node and node ~= windGui do
+			if node:IsA("GuiObject") then
+				if not node.Visible then
+					star.Visible = false
+					return
+				end
+				if node ~= card and (node.ClipsDescendants or node:IsA("ScrollingFrame")) then
+					local p, s = node.AbsolutePosition, node.AbsoluteSize
+					if cx - half < p.X - 1 or cx + half > p.X + s.X + 1 or cy - half < p.Y - 1 or cy + half > p.Y + s.Y + 1 then
+						star.Visible = false
+						return
+					end
+				end
+			end
+			node = node.Parent
+		end
+		if node ~= windGui then
+			star.Visible = false
+			return
+		end
+
+		star.Size = UDim2.fromOffset(d, d)
+		star.Position = UDim2.fromOffset(cx, cy)
+		star.Visible = true
+	end
+
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		if not windGui.Parent then -- WindUI foi destruído
+			conn:Disconnect()
+			overlay:Destroy()
+			return
+		end
+		for _, s in ipairs(stars) do
+			updateStar(s.card, s.star)
+		end
+	end)
+
+	log("Estrelas de favorito prontas: " .. #stars)
 end)
 
 -- ==========================================
 -- 10. PESQUISA NA SIDEBAR (filtra a lista de jogos)
+--
+-- Em vez de procurar um ScrollingFrame por texto, partimos dos frames que o
+-- próprio WindUI criou para as abas (Tab.UIElements.Main), descobrimos o
+-- contentor REAL da lista (ancestral comum entre "Configurações" e o 1º jogo)
+-- e só depois inserimos os nossos elementos nesse mesmo contentor.
+--
+-- O botão "Pesquisar" é um CLONE de uma aba-molde do próprio WindUI
+-- (ícone "search" + fonte + estilo iguais às outras). A aba-molde fica escondida.
+-- A caixa de pesquisa esconde-se sempre que clicas noutro item da sidebar.
 -- ==========================================
+
+-- Aba-molde: só serve para o WindUI desenhar o ícone/fonte/estilo certos.
 local SearchHelperMain: GuiObject? = nil
 do
 	local okTab, tab = pcall(function()
@@ -775,14 +895,15 @@ do
 		end)
 		if okMain and typeof(main) == "Instance" and main:IsA("GuiObject") then
 			SearchHelperMain = main
-			main.Visible = false
+			main.Visible = false -- esconde já, antes de ser desenhada
 		end
 	end
 end
 
 task.spawn(function()
-	task.wait(0.6)
+	task.wait(0.6) -- deixa o WindUI acabar de montar/animar a sidebar
 
+	-- 1) Âncora = botão da aba na sidebar
 	local function getAnchor(tab: any, title: string): GuiObject?
 		local ok, main = pcall(function()
 			return tab.UIElements.Main
@@ -790,6 +911,7 @@ task.spawn(function()
 		if ok and typeof(main) == "Instance" and main:IsA("GuiObject") then
 			return main
 		end
+		-- Plano B (frágil): procura o texto do título na GUI do WindUI
 		local gui = getLoaderGui()
 		if gui then
 			for _, d in ipairs(gui:GetDescendants()) do
@@ -813,6 +935,7 @@ task.spawn(function()
 		return
 	end
 
+	-- 2) Contentor real da lista = ancestral comum mais próximo
 	local found: Instance? = settingsAnchor
 	while found and not gameAnchor:IsDescendantOf(found) do
 		found = found.Parent
@@ -824,6 +947,7 @@ task.spawn(function()
 	end
 	local list: Instance = found
 
+	-- Dado qualquer descendente, devolve a "linha" (filho direto do contentor)
 	local function rowOf(inst: Instance): GuiObject?
 		local node: Instance? = inst
 		while node and node.Parent ~= list do
@@ -852,6 +976,7 @@ task.spawn(function()
 		end
 	end
 
+	-- Limpa restos de execuções/versões anteriores
 	local gui = list:FindFirstAncestorOfClass("ScreenGui")
 	if gui then
 		for _, d in ipairs(gui:GetDescendants()) do
@@ -861,6 +986,7 @@ task.spawn(function()
 		end
 	end
 
+	-- 3) Foto da ordem VISUAL atual (posição Y -> LayoutOrder -> ordem de criação)
 	local snapshot = {}
 	for i, child in ipairs(list:GetChildren()) do
 		if child:IsA("GuiObject") then
@@ -877,6 +1003,7 @@ task.spawn(function()
 		return a.idx < b.idx
 	end)
 
+	-- Fonte/tamanho/cor de referência = texto de "Configurações"
 	local refLabel: TextLabel? = nil
 	for _, d in ipairs(settingsRow:GetDescendants()) do
 		if d:IsA("TextLabel") then
@@ -893,6 +1020,7 @@ task.spawn(function()
 		w = UDim.new(1, -7)
 	end
 
+	-- 4) Botão "Pesquisar" = clone da aba-molde (igual às outras linhas)
 	local SearchButton: GuiObject
 	local ClickTarget: GuiButton
 
@@ -902,12 +1030,14 @@ task.spawn(function()
 	end
 
 	if helperRow then
-		helperRow.Visible = false
+		helperRow.Visible = false -- a aba-molde original fica escondida
 		local clone = helperRow:Clone()
 		clone.Name = "CustomSearchButton"
 		clone.Visible = true
 		clone.Parent = list
 
+		-- O clone não tem os eventos do WindUI (não abre aba nenhuma);
+		-- pomos um botão invisível por cima só para detetar o clique.
 		local overlay = Instance.new("TextButton")
 		overlay.Name = "ClickArea"
 		overlay.BackgroundTransparency = 1
@@ -921,6 +1051,7 @@ task.spawn(function()
 		SearchButton = clone
 		ClickTarget = overlay
 	else
+		-- Plano B: botão simples, sem emoji, com a fonte copiada de Configurações
 		local btn = Instance.new("TextButton")
 		btn.Name = "CustomSearchButton"
 		btn.Size = UDim2.new(w.Scale, w.Offset, 0, 34)
@@ -950,6 +1081,7 @@ task.spawn(function()
 		ClickTarget = btn
 	end
 
+	-- Caixa de pesquisa (escondida por defeito), com a mesma fonte das abas
 	local SearchBox = Instance.new("TextBox")
 	SearchBox.Name = "CustomSidebarSearch"
 	SearchBox.Size = UDim2.new(w.Scale, w.Offset, 0, 34)
@@ -985,6 +1117,7 @@ task.spawn(function()
 	boxStroke.Transparency = 0.88
 	boxStroke.Parent = SearchBox
 
+	-- 5) Renumera TUDO por ordem visual e mete Pesquisar + caixa logo a seguir a Configurações
 	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	local order = 0
 	for _, s in ipairs(snapshot) do
@@ -996,6 +1129,7 @@ task.spawn(function()
 		end
 	end
 
+	-- 6) Filtro em tempo real (só mexe nas linhas dos jogos; Favoritos/Configurações ficam intactos)
 	local function applyFilter(raw: string)
 		local q = string.lower((string.gsub(raw, "^%s*(.-)%s*$", "%1")))
 		for gName, row in pairs(gameRows) do
@@ -1003,6 +1137,7 @@ task.spawn(function()
 		end
 	end
 
+	-- Fecha a pesquisa: esconde a caixa, limpa o texto e mostra todos os jogos outra vez
 	local function closeSearch()
 		if not SearchBox.Visible then
 			return
@@ -1028,6 +1163,7 @@ task.spawn(function()
 		applyFilter(SearchBox.Text)
 	end)
 
+	-- 7) Clicar em QUALQUER outro item da sidebar (Favoritos, Configurações, jogos...) fecha a pesquisa
 	local function hookRow(row: GuiObject)
 		if row:IsA("GuiButton") then
 			row.Activated:Connect(closeSearch)
