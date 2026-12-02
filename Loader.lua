@@ -11,8 +11,7 @@ local player = game.Players.LocalPlayer
 -- Barrinha de tempo no fundo. Máximo de 3 no ecrã. Toca numa notificação para a fechar.
 -- ==========================================
 local TweenSvc = game:GetService("TweenService")
-local NOTIF_MAX_TEXT_W = 190 -- largura máxima do texto (pixels) antes de quebrar linha
-local NOTIF_MIN_W = 150 -- largura mínima do cartão
+local NOTIF_W = 200 -- largura FIXA de todas as notificações (pixels); altura ajusta-se ao texto
 local NOTIF_MARGIN = 8 -- distância à borda direita/superior
 local NOTIF_TIME = 3.5 -- segundos no ecrã
 local NOTIF_MAX = 3 -- máximo de notificações ao mesmo tempo
@@ -34,7 +33,7 @@ local activeNotifs: { Frame } = {}
 
 -- tipo -> ícones Lucide (tenta por ordem) + símbolo de reserva + cor
 local NOTIF_KINDS = {
-	default = { icons = { "moon" }, glyph = "•", color = Color3.fromRGB(225, 225, 240) },
+	default = { icons = { "moon" }, draw = "moon", glyph = "•", color = Color3.fromRGB(225, 225, 240) },
 	star = { icons = { "star" }, glyph = "★", color = Color3.fromRGB(255, 200, 40) },
 	["trash-2"] = { icons = { "trash-2" }, glyph = "×", color = Color3.fromRGB(235, 95, 95) },
 	error = {
@@ -110,7 +109,7 @@ local function getNotifHolder(): Frame
 	holder.Name = "Holder"
 	holder.AnchorPoint = Vector2.new(1, 0)
 	holder.Position = UDim2.new(1, -NOTIF_MARGIN, 0, NOTIF_MARGIN)
-	holder.Size = UDim2.fromOffset(NOTIF_MAX_TEXT_W + 80, 0)
+	holder.Size = UDim2.fromOffset(NOTIF_W, 0)
 	holder.AutomaticSize = Enum.AutomaticSize.Y
 	holder.BackgroundTransparency = 1
 	holder.BorderSizePixel = 0
@@ -153,6 +152,15 @@ local function buildNotif(title, text, icon)
 	end
 	local accent = kind.color
 
+	-- medidas (tudo em pixels fixos, para todas as notificações terem o mesmo tamanho)
+	local PAD_L, PAD_R, PAD_V = 8, 12, 8
+	local BADGE, GAP = 26, 9
+	local rowW = NOTIF_W - PAD_L - PAD_R
+	local textW = rowW - BADGE - GAP
+
+	local cardBg = Color3.fromRGB(26, 26, 30)
+	local badgeBg = cardBg:Lerp(accent, 0.14) -- tinta suave, opaca (serve também de "recorte" da lua)
+
 	-- no máximo 3: a mais antiga sai para dar lugar à nova
 	while #activeNotifs >= NOTIF_MAX do
 		local oldest = activeNotifs[1]
@@ -181,16 +189,16 @@ local function buildNotif(title, text, icon)
 	card.AutoButtonColor = false
 	card.Text = ""
 	card.AnchorPoint = Vector2.new(1, 0)
-	card.Position = UDim2.new(1, 300, 0, 0)
-	card.Size = UDim2.fromOffset(0, 0)
-	card.AutomaticSize = Enum.AutomaticSize.XY
-	card.BackgroundColor3 = Color3.fromRGB(26, 26, 30)
+	card.Position = UDim2.new(1, NOTIF_W + 30, 0, 0)
+	card.Size = UDim2.fromOffset(NOTIF_W, 0)
+	card.AutomaticSize = Enum.AutomaticSize.Y
+	card.BackgroundColor3 = cardBg
 	card.BackgroundTransparency = 0.05
 	card.BorderSizePixel = 0
 	card.Parent = wrapper
 
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 14)
+	corner.CornerRadius = UDim.new(0, 13)
 	corner.Parent = card
 
 	local stroke = Instance.new("UIStroke")
@@ -199,15 +207,11 @@ local function buildNotif(title, text, icon)
 	stroke.Thickness = 1
 	stroke.Parent = card
 
-	local minSize = Instance.new("UISizeConstraint")
-	minSize.MinSize = Vector2.new(NOTIF_MIN_W, 0)
-	minSize.Parent = card
-
 	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0, 9)
-	pad.PaddingBottom = UDim.new(0, 9)
-	pad.PaddingLeft = UDim.new(0, 9)
-	pad.PaddingRight = UDim.new(0, 14)
+	pad.PaddingTop = UDim.new(0, PAD_V)
+	pad.PaddingBottom = UDim.new(0, PAD_V)
+	pad.PaddingLeft = UDim.new(0, PAD_L)
+	pad.PaddingRight = UDim.new(0, PAD_R)
 	pad.Parent = card
 
 	local cardList = Instance.new("UIListLayout")
@@ -219,46 +223,45 @@ local function buildNotif(title, text, icon)
 	row.Name = "Row"
 	row.BackgroundTransparency = 1
 	row.BorderSizePixel = 0
-	row.Size = UDim2.fromOffset(0, 0)
-	row.AutomaticSize = Enum.AutomaticSize.XY
+	row.Size = UDim2.fromOffset(rowW, 0)
+	row.AutomaticSize = Enum.AutomaticSize.Y
 	row.LayoutOrder = 1
 	row.Parent = card
 
 	local rowList = Instance.new("UIListLayout")
 	rowList.FillDirection = Enum.FillDirection.Horizontal
 	rowList.VerticalAlignment = Enum.VerticalAlignment.Center
-	rowList.Padding = UDim.new(0, 10)
+	rowList.Padding = UDim.new(0, GAP)
 	rowList.SortOrder = Enum.SortOrder.LayoutOrder
 	rowList.Parent = row
 
-	-- selo arredondado com tinta suave + contorno na cor do tipo
+	-- selo arredondado com contorno na cor do tipo
 	local badge = Instance.new("Frame")
 	badge.Name = "Badge"
-	badge.Size = UDim2.fromOffset(30, 30)
-	badge.BackgroundColor3 = accent
-	badge.BackgroundTransparency = 0.88
+	badge.Size = UDim2.fromOffset(BADGE, BADGE)
+	badge.BackgroundColor3 = badgeBg
 	badge.BorderSizePixel = 0
 	badge.LayoutOrder = 1
 	badge.Parent = row
 
 	local badgeCorner = Instance.new("UICorner")
-	badgeCorner.CornerRadius = UDim.new(0, 10)
+	badgeCorner.CornerRadius = UDim.new(0, 9)
 	badgeCorner.Parent = badge
 
 	local badgeStroke = Instance.new("UIStroke")
 	badgeStroke.Color = accent
-	badgeStroke.Transparency = 0.7
+	badgeStroke.Transparency = 0.72
 	badgeStroke.Thickness = 1
 	badgeStroke.Parent = badge
 
-	-- ícone (protegido: se falhar, o cartão aparece na mesma, com um símbolo)
+	-- ícone Lucide do WindUI (se existir)
 	local okIcon = pcall(function()
 		local iconImg = Instance.new("ImageLabel")
 		iconImg.Name = "Icon"
 		iconImg.BackgroundTransparency = 1
 		iconImg.AnchorPoint = Vector2.new(0.5, 0.5)
 		iconImg.Position = UDim2.fromScale(0.5, 0.5)
-		iconImg.Size = UDim2.fromOffset(16, 16)
+		iconImg.Size = UDim2.fromOffset(14, 14)
 		iconImg.ImageColor3 = accent
 		iconImg.Parent = badge
 		if not applyLucide(iconImg, kind.icons) then
@@ -266,26 +269,55 @@ local function buildNotif(title, text, icon)
 			error("sem ícone lucide")
 		end
 	end)
+
 	if not okIcon then
 		pcall(function()
-			local glyph = Instance.new("TextLabel")
-			glyph.BackgroundTransparency = 1
-			glyph.Size = UDim2.fromScale(1, 1)
-			glyph.Font = Enum.Font.GothamBold
-			glyph.TextSize = 15
-			glyph.Text = kind.glyph
-			glyph.TextColor3 = accent
-			glyph.Parent = badge
+			if kind.draw == "moon" then
+				-- lua crescente desenhada com 2 círculos (igual ao logo do loader)
+				local body = Instance.new("Frame")
+				body.Name = "MoonBody"
+				body.AnchorPoint = Vector2.new(0.5, 0.5)
+				body.Position = UDim2.fromOffset(12, 14)
+				body.Size = UDim2.fromOffset(13, 13)
+				body.BackgroundColor3 = accent
+				body.BorderSizePixel = 0
+				body.Parent = badge
+				local bc = Instance.new("UICorner")
+				bc.CornerRadius = UDim.new(1, 0)
+				bc.Parent = body
+
+				local cut = Instance.new("Frame")
+				cut.Name = "MoonCut"
+				cut.AnchorPoint = Vector2.new(0.5, 0.5)
+				cut.Position = UDim2.fromOffset(16, 10)
+				cut.Size = UDim2.fromOffset(11, 11)
+				cut.BackgroundColor3 = badgeBg
+				cut.BorderSizePixel = 0
+				cut.ZIndex = 2
+				cut.Parent = badge
+				local cc = Instance.new("UICorner")
+				cc.CornerRadius = UDim.new(1, 0)
+				cc.Parent = cut
+			else
+				local glyph = Instance.new("TextLabel")
+				glyph.BackgroundTransparency = 1
+				glyph.Size = UDim2.fromScale(1, 1)
+				glyph.Font = Enum.Font.GothamBold
+				glyph.TextSize = 14
+				glyph.Text = kind.glyph
+				glyph.TextColor3 = accent
+				glyph.Parent = badge
+			end
 		end)
 	end
 
-	-- coluna de texto
+	-- coluna de texto (largura fixa)
 	local col = Instance.new("Frame")
 	col.Name = "Text"
 	col.BackgroundTransparency = 1
 	col.BorderSizePixel = 0
-	col.Size = UDim2.fromOffset(0, 0)
-	col.AutomaticSize = Enum.AutomaticSize.XY
+	col.Size = UDim2.fromOffset(textW, 0)
+	col.AutomaticSize = Enum.AutomaticSize.Y
 	col.LayoutOrder = 2
 	col.Parent = row
 
@@ -297,8 +329,8 @@ local function buildNotif(title, text, icon)
 	local function makeLabel(content, font, size, color, order)
 		local l = Instance.new("TextLabel")
 		l.BackgroundTransparency = 1
-		l.Size = UDim2.fromOffset(0, 0)
-		l.AutomaticSize = Enum.AutomaticSize.XY
+		l.Size = UDim2.fromOffset(textW, 0)
+		l.AutomaticSize = Enum.AutomaticSize.Y
 		l.Font = font
 		l.TextSize = size
 		l.TextColor3 = color
@@ -307,16 +339,12 @@ local function buildNotif(title, text, icon)
 		l.Text = content
 		l.LayoutOrder = order
 		l.Parent = col
-
-		local limit = Instance.new("UISizeConstraint")
-		limit.MaxSize = Vector2.new(NOTIF_MAX_TEXT_W, math.huge)
-		limit.Parent = l
 		return l
 	end
 
-	makeLabel(tostring(title), Enum.Font.GothamBold, 13, Color3.fromRGB(255, 255, 255), 1)
+	makeLabel(tostring(title), Enum.Font.GothamBold, 12, Color3.fromRGB(255, 255, 255), 1)
 	if text and text ~= "" then
-		makeLabel(tostring(text), Enum.Font.Gotham, 12, Color3.fromRGB(165, 165, 178), 2)
+		makeLabel(tostring(text), Enum.Font.Gotham, 11, Color3.fromRGB(165, 165, 178), 2)
 	end
 
 	table.insert(activeNotifs, wrapper)
@@ -342,14 +370,14 @@ local function buildNotif(title, text, icon)
 		local spacer = Instance.new("Frame")
 		spacer.BackgroundTransparency = 1
 		spacer.BorderSizePixel = 0
-		spacer.Size = UDim2.fromOffset(0, 8)
+		spacer.Size = UDim2.fromOffset(0, 7)
 		spacer.LayoutOrder = 2
 		spacer.Parent = card
 
 		local barHolder = Instance.new("Frame")
 		barHolder.BackgroundTransparency = 1
 		barHolder.BorderSizePixel = 0
-		barHolder.Size = UDim2.fromOffset(0, 2)
+		barHolder.Size = UDim2.fromOffset(rowW, 2)
 		barHolder.LayoutOrder = 3
 		barHolder.Parent = card
 
@@ -358,24 +386,16 @@ local function buildNotif(title, text, icon)
 		bar.BackgroundColor3 = accent
 		bar.BackgroundTransparency = 0.3
 		bar.BorderSizePixel = 0
-		bar.Size = UDim2.fromOffset(0, 2)
+		bar.Size = UDim2.fromOffset(rowW, 2)
 		bar.Parent = barHolder
 
 		local barCorner = Instance.new("UICorner")
 		barCorner.CornerRadius = UDim.new(1, 0)
 		barCorner.Parent = bar
 
-		task.spawn(function()
-			task.wait(0.05)
-			if not bar.Parent then
-				return
-			end
-			local w = math.max(row.AbsoluteSize.X, NOTIF_MIN_W - 23)
-			bar.Size = UDim2.fromOffset(w, 2)
-			TweenSvc:Create(bar, TweenInfo.new(NOTIF_TIME, Enum.EasingStyle.Linear), {
-				Size = UDim2.fromOffset(0, 2),
-			}):Play()
-		end)
+		TweenSvc:Create(bar, TweenInfo.new(NOTIF_TIME, Enum.EasingStyle.Linear), {
+			Size = UDim2.fromOffset(0, 2),
+		}):Play()
 	end)
 end
 
