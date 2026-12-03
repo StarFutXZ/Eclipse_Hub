@@ -1320,7 +1320,7 @@ task.spawn(function()
 end)
 
 -- PC: botões dos cartões mais pequenos e lado a lado (no telemóvel fica como está).
--- Cartões de script: [Executar] [Auto Execute]   |   Favoritos: [Executar] [Remover]
+-- Cartões de script: [Auto Execute 25%] [Executar 75%]   |   Favoritos: [Remover 25%] [Executar 75%]
 local function compactButtons()
 	local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	if isMobile then
@@ -1332,6 +1332,7 @@ local function compactButtons()
 	end
 
 	local BTN_H = 28 -- altura dos botões (pixels) — muda aqui
+	local SIDE_PCT = 0.25 -- largura do botão da esquerda (Auto Execute / Remover); o Executar fica com o resto
 	local GAP = 6
 
 	local function depthOf(inst: Instance): number
@@ -1405,10 +1406,26 @@ local function compactButtons()
 			-- só mexe se o contentor tiver exatamente estes 2 botões (não estraga o resto do cartão)
 			if b1 and b2 and b1 ~= b2 and count == 2 and lay then
 				lay.FillDirection = Enum.FillDirection.Horizontal
+				lay.SortOrder = Enum.SortOrder.LayoutOrder
 				lay.Padding = UDim.new(0, GAP)
-				for _, b in ipairs({ b1, b2 }) do
-					b.AutomaticSize = Enum.AutomaticSize.None
-					b.Size = UDim2.new(0.5, -GAP / 2, 0, BTN_H)
+
+				-- esquerda: Auto Execute / Remover (25%)   |   direita: Executar (75%)
+				b2.LayoutOrder = 1
+				b1.LayoutOrder = 2
+				b2.AutomaticSize = Enum.AutomaticSize.None
+				b1.AutomaticSize = Enum.AutomaticSize.None
+				b2.Size = UDim2.new(SIDE_PCT, -GAP / 2, 0, BTN_H)
+				b1.Size = UDim2.new(1 - SIDE_PCT, -GAP / 2, 0, BTN_H)
+
+				-- se "Auto Execute" não couber nos 25%, encurta para "Auto"
+				local sideLabel = bestO :: TextLabel
+				if sideLabel.Text == "Auto Execute" then
+					task.spawn(function()
+						task.wait(0.2)
+						if sideLabel.Parent and sideLabel.TextBounds.X > b2.AbsoluteSize.X - 46 then
+							sideLabel.Text = "Auto"
+						end
+					end)
 				end
 				local ca = bestCa :: GuiObject
 				if ca:IsA("GuiObject") and ca.AutomaticSize == Enum.AutomaticSize.None then
