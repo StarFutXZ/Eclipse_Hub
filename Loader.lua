@@ -861,6 +861,7 @@ end)
 
 -- marca (no cartão de cada script) qual é o do Auto Execute; é definido na secção 9
 local refreshAutoMarks: () -> () = function() end
+local refreshAutoIconsFn: () -> () = function() end -- só atualiza os ícones (definido na secção 9)
 
 local function refreshAutoStatus()
 	local hasScript = autoExecData.script ~= "None"
@@ -1444,6 +1445,11 @@ task.spawn(function()
 		pcall(compactButtons)
 		pcall(refreshAutoMarks)
 	end
+	-- verificação leve: aplica o ícone também nas abas que só ficaram visíveis depois
+	while getLoaderGui() do
+		task.wait(1.5)
+		pcall(refreshAutoIconsFn)
+	end
 end)
 
 -- ==========================================
@@ -1477,42 +1483,41 @@ end
 local CardInstances = {} -- fKey -> cartão (GuiObject), preenchido na secção 9B
 local AutoIconCache = {}
 
-local function findAutoIcon(card: Instance): ImageLabel?
+-- Procura o ícone do botão: a imagem pequena que está na MESMA linha do texto "Auto Execute"/"Auto"
+-- e mais perto dele (assim não confunde com o ícone do botão Executar).
+local function findAutoIcon(card: Instance): (ImageLabel?, TextLabel?)
+	local label: TextLabel? = nil
 	for _, d in ipairs(card:GetDescendants()) do
 		if d:IsA("TextLabel") and (d.Text == "Auto Execute" or d.Text == "Auto") then
-			local node: Instance? = d.Parent
-			for _ = 1, 4 do
-				if not node or node == card then
-					break
-				end
-				local hasRun = false
-				local found: ImageLabel? = nil
-				for _, c in ipairs(node:GetDescendants()) do
-					if c:IsA("TextLabel") and c.Text == "Executar" then
-						hasRun = true
+			label = d
+			break
+		end
+	end
+	if not label then
+		return nil, nil
+	end
+
+	local lcx = label.AbsolutePosition.X + label.AbsoluteSize.X / 2
+	local lcy = label.AbsolutePosition.Y + label.AbsoluteSize.Y / 2
+
+	local best: ImageLabel? = nil
+	local bestDx = math.huge
+	for _, c in ipairs(card:GetDescendants()) do
+		if c:IsA("ImageLabel") and c.Name ~= "AutoFill" and c.Visible then
+			local sz = c.AbsoluteSize
+			if sz.X >= 8 and sz.X <= 40 and sz.Y >= 8 and sz.Y <= 40 then
+				local cx = c.AbsolutePosition.X + sz.X / 2
+				local cy = c.AbsolutePosition.Y + sz.Y / 2
+				if math.abs(cy - lcy) < math.max(label.AbsoluteSize.Y, sz.Y) * 0.8 then
+					local dx = math.abs(cx - lcx)
+					if dx < bestDx then
+						best, bestDx = c, dx
 					end
-					if
-						not found
-						and c:IsA("ImageLabel")
-						and c.Name ~= "AutoFill"
-						and c.ImageRectSize.X > 0
-						and c.AbsoluteSize.X >= 8
-						and c.AbsoluteSize.X <= 40
-					then
-						found = c
-					end
 				end
-				if hasRun then
-					return nil -- já subiu até ao contentor dos dois botões
-				end
-				if found then
-					return found
-				end
-				node = node.Parent
 			end
 		end
 	end
-	return nil
+	return best, label
 end
 
 local function applyAutoIcon(key: string, active: boolean)
@@ -1522,69 +1527,88 @@ local function applyAutoIcon(key: string, active: boolean)
 	end
 
 	local icon = AutoIconCache[key]
+	local label: TextLabel? = nil
 	if not icon or not icon.Parent then
-		icon = findAutoIcon(card)
-		AutoIconCache[key] = icon
-	end
-	if not icon then
-		return
-	end
-
-	-- guarda o aspeto "desligado" original (1ª vez)
-	if icon:GetAttribute("EclipseOffColor") == nil then
-		icon:SetAttribute("EclipseOffColor", icon.ImageColor3)
-		icon:SetAttribute("EclipseOffTransp", icon.ImageTransparency)
-	end
-
-	for _, c in ipairs(icon:GetChildren()) do
-		if c.Name == "AutoFill" then
-			c:Destroy()
+		icon, label = findAutoIcon(card)
+		if icon then
+			AutoIconCache[key] = icon
 		end
 	end
 
-	if not active then
-		icon.ImageColor3 = icon:GetAttribute("EclipseOffColor")
-		icon.ImageTransparency = icon:GetAttribute("EclipseOffTransp")
-		return
-	end
-
-	local white = Color3.new(1, 1, 1)
-	icon.ImageColor3 = white
-	icon.ImageTransparency = 0
-
-	local size = icon.AbsoluteSize.X
-	if size < 8 then
-		size = 18
-	end
-	for _, ring in ipairs({ 0.05, 0.09, 0.12 }) do
-		local r = size * ring
-		for i = 0, 7 do
-			local ang = i * math.pi / 4
-			local c = Instance.new("ImageLabel")
-			c.Name = "AutoFill"
-			c.BackgroundTransparency = 1
-			c.Image = icon.Image
-			c.ImageRectOffset = icon.ImageRectOffset
-			c.ImageRectSize = icon.ImageRectSize
-			c.ImageColor3 = white
-			c.Size = UDim2.fromScale(1, 1)
-			c.Position = UDim2.fromOffset(math.cos(ang) * r, math.sin(ang) * r)
-			c.ZIndex = icon.ZIndex
-			c.Parent = icon
+	if icon then
+		if icon:GetAttribute("EclipseActive") == active then
+			return -- já está no estado certo
 		end
+		icon:SetAttribute("EclipseActive", active)
+
+		-- guarda o aspeto "desligado" original (1ª vez)
+		if icon:GetAttribute("EclipseOffColor") == nil then
+			icon:SetAttribute("EclipseOffColor", icon.ImageColor3)
+			icon:SetAttribute("EclipseOffTransp", icon.ImageTransparency)
+		end
+
+		for _, c in ipairs(icon:GetChildren()) do
+			if c.Name == "AutoFill" then
+				c:Destroy()
+			end
+		end
+
+		if not active then
+			icon.ImageColor3 = icon:GetAttribute("EclipseOffColor")
+			icon.ImageTransparency = icon:GetAttribute("EclipseOffTransp")
+			return
+		end
+
+		local white = Color3.new(1, 1, 1)
+		icon.ImageColor3 = white
+		icon.ImageTransparency = 0
+
+		local size = icon.AbsoluteSize.X
+		if size < 8 then
+			size = 18
+		end
+		for _, ring in ipairs({ 0.05, 0.09, 0.12 }) do
+			local r = size * ring
+			for i = 0, 7 do
+				local ang = i * math.pi / 4
+				local c = Instance.new("ImageLabel")
+				c.Name = "AutoFill"
+				c.BackgroundTransparency = 1
+				c.Image = icon.Image
+				c.ImageRectOffset = icon.ImageRectOffset
+				c.ImageRectSize = icon.ImageRectSize
+				c.ImageColor3 = white
+				c.Size = UDim2.fromScale(1, 1)
+				c.Position = UDim2.fromOffset(math.cos(ang) * r, math.sin(ang) * r)
+				c.ZIndex = icon.ZIndex
+				c.Parent = icon
+			end
+		end
+	elseif label then
+		-- reserva: se não achar o ícone, pelo menos o texto fica branco quando ligado
+		if label:GetAttribute("EclipseOffColor") == nil then
+			label:SetAttribute("EclipseOffColor", label.TextColor3)
+		end
+		label.TextColor3 = active and Color3.new(1, 1, 1) or label:GetAttribute("EclipseOffColor")
+	end
+end
+
+refreshAutoIconsFn = function()
+	for key, e in pairs(ScriptCards) do
+		local active = autoExecData.enabled and autoExecData.script == e.name and autoExecData.game == e.game
+		pcall(applyAutoIcon, key, active and true or false)
 	end
 end
 
 refreshAutoMarks = function()
-	for key, e in pairs(ScriptCards) do
+	for _, e in pairs(ScriptCards) do
 		if e.card then
 			pcall(function()
 				e.card:SetDesc(cardDesc(e))
 			end)
 		end
-		local active = autoExecData.enabled and autoExecData.script == e.name and autoExecData.game == e.game
-		pcall(applyAutoIcon, key, active and true or false)
 	end
+	refreshAutoIconsFn()
 end
 
 for _, gameName in ipairs(Games) do
