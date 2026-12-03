@@ -55,6 +55,11 @@
   ],
   "Rivals": [],
   "Doors": [],
-  "Blade Ball": [],
+  "Blade Ball": [
+    {
+      "name": "Sydra",
+      "url": "https://sydra.xyz/Loader.lua"
+    }
+  ],
   "Steal An Egg": []
 }
