@@ -726,6 +726,7 @@ FavTab:Paragraph({
 local FavStarRefresh = {} -- fKey -> função que repinta a estrela desse script (ver secção 9B)
 local favElements = {} -- cartões da lista de favoritos (sempre visíveis, sem secção recolhível)
 local refreshFavoritesUI: () -> () = function() end
+local compactButtonsFn: () -> () = function() end -- botões compactos no PC (definido na secção 8)
 
 -- Idempotente: define o estado pedido; se já for esse, não faz nada.
 local function setFavorite(gameName, scriptName, url, state)
@@ -760,6 +761,9 @@ refreshFavoritesUI = function()
 
 	local function addFav(cfg)
 		table.insert(favElements, FavTab:Paragraph(cfg))
+		task.delay(0.3, function()
+			compactButtonsFn()
+		end)
 	end
 
 	local keys = {}
@@ -1312,6 +1316,115 @@ task.spawn(function()
 				end
 			end
 		end
+	end
+end)
+
+-- PC: botões dos cartões mais pequenos e lado a lado (no telemóvel fica como está).
+-- Cartões de script: [Executar] [Auto Execute]   |   Favoritos: [Executar] [Remover]
+local function compactButtons()
+	local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	if isMobile then
+		return
+	end
+	local gui = getLoaderGui()
+	if not gui then
+		return
+	end
+
+	local BTN_H = 28 -- altura dos botões (pixels) — muda aqui
+	local GAP = 6
+
+	local function depthOf(inst: Instance): number
+		local n, node = 0, inst.Parent
+		while node do
+			n += 1
+			node = node.Parent
+		end
+		return n
+	end
+
+	local function commonAncestor(a: Instance, b: Instance): Instance?
+		local node: Instance? = a
+		while node do
+			if b:IsDescendantOf(node) then
+				return node
+			end
+			node = node.Parent
+		end
+		return nil
+	end
+
+	local function childOf(container: Instance, inst: Instance): GuiObject?
+		local node: Instance? = inst
+		while node and node.Parent ~= container do
+			node = node.Parent
+		end
+		if node and node:IsA("GuiObject") then
+			return node
+		end
+		return nil
+	end
+
+	local runLabels, otherLabels = {}, {}
+	for _, d in ipairs(gui:GetDescendants()) do
+		if d:IsA("TextLabel") then
+			if d.Text == "Executar" then
+				table.insert(runLabels, d)
+			elseif d.Text == "Auto Execute" or d.Text == "Remover" then
+				table.insert(otherLabels, d)
+			end
+		end
+	end
+
+	for _, e in ipairs(runLabels) do
+		-- o par certo é o que partilha o contentor mais "fundo" (o mesmo cartão)
+		local bestCa: Instance? = nil
+		local bestO: TextLabel? = nil
+		local bestDepth = -1
+		for _, o in ipairs(otherLabels) do
+			local ca = commonAncestor(e, o)
+			if ca then
+				local dp = depthOf(ca)
+				if dp > bestDepth then
+					bestDepth, bestCa, bestO = dp, ca, o
+				end
+			end
+		end
+
+		if bestCa and bestO and not bestCa:GetAttribute("EclipseCompact") then
+			local b1 = childOf(bestCa, e)
+			local b2 = childOf(bestCa, bestO)
+			local count = 0
+			for _, c in ipairs(bestCa:GetChildren()) do
+				if c:IsA("GuiObject") then
+					count += 1
+				end
+			end
+			local lay = bestCa:FindFirstChildOfClass("UIListLayout")
+
+			-- só mexe se o contentor tiver exatamente estes 2 botões (não estraga o resto do cartão)
+			if b1 and b2 and b1 ~= b2 and count == 2 and lay then
+				lay.FillDirection = Enum.FillDirection.Horizontal
+				lay.Padding = UDim.new(0, GAP)
+				for _, b in ipairs({ b1, b2 }) do
+					b.AutomaticSize = Enum.AutomaticSize.None
+					b.Size = UDim2.new(0.5, -GAP / 2, 0, BTN_H)
+				end
+				local ca = bestCa :: GuiObject
+				if ca:IsA("GuiObject") and ca.AutomaticSize == Enum.AutomaticSize.None then
+					ca.Size = UDim2.new(ca.Size.X.Scale, ca.Size.X.Offset, 0, BTN_H)
+				end
+				bestCa:SetAttribute("EclipseCompact", true)
+			end
+		end
+	end
+end
+
+compactButtonsFn = compactButtons
+task.spawn(function()
+	for _, delaySec in ipairs({ 1.5, 2, 4 }) do
+		task.wait(delaySec)
+		pcall(compactButtons)
 	end
 end)
 
