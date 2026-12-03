@@ -805,36 +805,12 @@ local function saveAutoExec()
 	end
 end
 
-local AutoExecOptions = { "None" }
-local autoExecMap = {}
-
-for _, gameName in ipairs(Games) do
-	local scriptsForGame = GameScripts[gameName]
-	if scriptsForGame and #scriptsForGame > 0 then
-		for _, scriptInfo in ipairs(scriptsForGame) do
-			local displayStr = scriptInfo.name .. " (" .. gameName .. ")"
-			table.insert(AutoExecOptions, displayStr)
-			autoExecMap[displayStr] = { game = gameName, script = scriptInfo.name, url = scriptInfo.url }
-		end
-	end
-end
-
-local currentDisplay = "None"
-if autoExecData.script ~= "None" then
-	for displayStr, adata in pairs(autoExecMap) do
-		if adata.game == autoExecData.game and adata.script == autoExecData.script then
-			currentDisplay = displayStr
-			break
-		end
-	end
-end
-
 local SettingsTab = Window:Tab({ Title = "Configurações", Icon = "settings" })
 local AutoExecSection = SettingsTab:Section({ Title = "Auto Execute" })
 
 local autoStatus = AutoExecSection:Paragraph({
 	Title = "Estado: Desativado",
-	Desc = "Nenhum script selecionado. Escolhe um abaixo para ser injetado ao entrares no jogo correspondente.",
+	Desc = "Nenhum script escolhido. Na aba de um jogo, toca em \"Auto Execute\" no script que queres.",
 })
 
 local autoToggle = nil
@@ -842,6 +818,9 @@ local autoReady = false -- ignora callbacks automáticos durante a criação da 
 task.delay(0.5, function()
 	autoReady = true
 end)
+
+-- marca (no cartão de cada script) qual é o do Auto Execute; é definido na secção 9
+local refreshAutoMarks: () -> () = function() end
 
 local function refreshAutoStatus()
 	local hasScript = autoExecData.script ~= "None"
@@ -851,47 +830,42 @@ local function refreshAutoStatus()
 		if hasScript then
 			autoStatus:SetDesc(tostring(autoExecData.script) .. "  ·  " .. tostring(autoExecData.game))
 		else
-			autoStatus:SetDesc(
-				"Nenhum script selecionado. Escolhe um abaixo para ser injetado ao entrares no jogo correspondente."
-			)
+			autoStatus:SetDesc("Nenhum script escolhido. Na aba de um jogo, toca em \"Auto Execute\" no script que queres.")
 		end
 	end)
+	pcall(refreshAutoMarks)
 end
 
-AutoExecSection:Dropdown({
-	Title = "Script",
-	Desc = "Escolhe o script. 'None' remove a seleção.",
-	Values = AutoExecOptions,
-	Value = currentDisplay,
-	Callback = function(option)
-		if not autoReady then
-			return
-		end
-		if option == "None" then
-			autoExecData.enabled = false
-			autoExecData.game = "None"
-			autoExecData.script = "None"
-			autoExecData.url = "None"
-			autoExecData.placeId = 0
-		else
-			local adata = autoExecMap[option]
-			if adata then
-				autoExecData.enabled = true
-				autoExecData.game = adata.game
-				autoExecData.script = adata.script
-				autoExecData.url = adata.url
-				autoExecData.placeId = game.PlaceId
-			end
-		end
-		saveAutoExec()
-		refreshAutoStatus()
-		if autoToggle then
-			pcall(function()
-				autoToggle:Set(autoExecData.enabled)
-			end)
-		end
-	end,
-})
+local function setToggleVisual(state: boolean)
+	if autoToggle then
+		pcall(function()
+			autoToggle:Set(state)
+		end)
+	end
+end
+
+local function clearAutoExec()
+	autoExecData.enabled = false
+	autoExecData.game = "None"
+	autoExecData.script = "None"
+	autoExecData.url = "None"
+	autoExecData.placeId = 0
+	saveAutoExec()
+	refreshAutoStatus()
+	setToggleVisual(false)
+end
+
+-- escolhe o script do Auto Execute (o jogo é o PlaceId onde estás agora)
+local function selectAutoExec(gameName: string, scriptName: string, url: string)
+	autoExecData.enabled = true
+	autoExecData.game = gameName
+	autoExecData.script = scriptName
+	autoExecData.url = url
+	autoExecData.placeId = game.PlaceId
+	saveAutoExec()
+	refreshAutoStatus()
+	setToggleVisual(true)
+end
 
 autoToggle = AutoExecSection:Toggle({
 	Title = "Ativar Auto Execute",
@@ -902,7 +876,7 @@ autoToggle = AutoExecSection:Toggle({
 			return
 		end
 		if state and autoExecData.script == "None" then
-			notify("Eclipse", "Escolhe primeiro um script.")
+			notify("Auto Execute", "Escolhe um script na aba de um jogo.")
 			if autoToggle then
 				pcall(function()
 					autoToggle:Set(false)
@@ -913,6 +887,20 @@ autoToggle = AutoExecSection:Toggle({
 		autoExecData.enabled = state
 		saveAutoExec()
 		refreshAutoStatus()
+	end,
+})
+
+AutoExecSection:Button({
+	Title = "Limpar seleção",
+	Desc = "Remove o script escolhido do Auto Execute.",
+	Icon = "trash-2",
+	Callback = function()
+		if autoExecData.script == "None" then
+			notify("Auto Execute", "Não há nenhum script escolhido.")
+			return
+		end
+		clearAutoExec()
+		notify("Auto Execute", "Seleção removida.", "trash-2")
 	end,
 })
 
@@ -1278,6 +1266,31 @@ Window:Divider()
 --    igual ao da aba Favoritos (sem o botão Remover).
 -- ==========================================
 local GameTabs = {}
+
+-- cartões dos scripts (para mostrar "Auto Execute ativo" e o estado "rodando")
+local ScriptCards = {}
+
+local function cardDesc(entry): string
+	local parts = { entry.game }
+	if autoExecData.script == entry.name and autoExecData.game == entry.game then
+		table.insert(parts, autoExecData.enabled and "Auto Execute ativo" or "Auto Execute pausado")
+	end
+	if entry.status ~= "" then
+		table.insert(parts, entry.status)
+	end
+	return table.concat(parts, "  ·  ")
+end
+
+refreshAutoMarks = function()
+	for _, e in pairs(ScriptCards) do
+		if e.card then
+			pcall(function()
+				e.card:SetDesc(cardDesc(e))
+			end)
+		end
+	end
+end
+
 for _, gameName in ipairs(Games) do
 	local Tab = Window:Tab({ Title = gameName, Icon = "gamepad-2" })
 	GameTabs[gameName] = Tab
@@ -1288,10 +1301,12 @@ for _, gameName in ipairs(Games) do
 
 	if scriptsForGame and #scriptsForGame > 0 then
 		for _, scriptInfo in ipairs(scriptsForGame) do
-			local card
-			card = Tab:Paragraph({
+			local entry = { game = gameName, name = scriptInfo.name, status = "", card = nil }
+			ScriptCards[gameName .. "|" .. scriptInfo.name] = entry
+
+			entry.card = Tab:Paragraph({
 				Title = scriptInfo.name,
-				Desc = gameName,
+				Desc = cardDesc(entry),
 				Buttons = {
 					{
 						Title = "Executar",
@@ -1300,14 +1315,26 @@ for _, gameName in ipairs(Games) do
 							task.spawn(function()
 								local ok, err = executeScript(scriptInfo.name, scriptInfo.url)
 								log(ok and ("OK: " .. scriptInfo.name) or ("ERRO: " .. tostring(err)))
-								if card then
-									pcall(function()
-										card:SetDesc(
-											gameName .. (ok and "  ·  ● rodando" or "  ·  ○ " .. tostring(err))
-										)
-									end)
-								end
+								entry.status = ok and "● rodando" or ("○ " .. tostring(err))
+								pcall(function()
+									entry.card:SetDesc(cardDesc(entry))
+								end)
 							end)
+						end,
+					},
+					{
+						Title = "Auto Execute",
+						Icon = "zap",
+						Variant = "Secondary",
+						Callback = function()
+							local selected = autoExecData.script == scriptInfo.name and autoExecData.game == gameName
+							if selected then
+								clearAutoExec()
+								notify("Auto Execute desativado", scriptInfo.name, "trash-2")
+							else
+								selectAutoExec(gameName, scriptInfo.name, scriptInfo.url)
+								notify("Auto Execute ativado", scriptInfo.name)
+							end
 						end,
 					},
 				},
@@ -1454,11 +1481,12 @@ task.spawn(function()
 	end
 
 	-- Geometria da estrela: canto superior direito do cartão, alinhada com o título.
-	-- Ajusta os 3 valores se precisares: tamanho (0.21), distância à direita (0.08), altura (0.13).
+	-- Ajusta os 3 valores se precisares: tamanho (0.058), distância à direita (0.022), altura (0.036) — em fração da largura do cartão.
 	local function starGeom(cp: Vector2, cs: Vector2): (number, number, number)
-		local d = cs.Y * 0.21
-		local cx = cp.X + cs.X - cs.Y * 0.08 - d / 2
-		local cy = cp.Y + cs.Y * 0.13
+		-- medidas pela LARGURA do cartão (a altura varia com o nº de botões)
+		local d = cs.X * 0.058
+		local cx = cp.X + cs.X - cs.X * 0.022 - d / 2
+		local cy = cp.Y + cs.X * 0.036
 		return d, cx, cy
 	end
 
