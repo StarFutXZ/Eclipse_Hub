@@ -593,6 +593,18 @@ local Window = WindUI:CreateWindow({
 	},
 })
 
+-- Botão de abrir o loader: contorno branco/cinza suave (em vez do degradê azul/rosa)
+local OPEN_BTN_COLOR = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(165, 165, 178)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255)),
+})
+pcall(function()
+	Window:EditOpenButton({
+		Color = OPEN_BTN_COLOR,
+	})
+end)
+
 -- ==========================================
 -- 4. SISTEMA DE EXECUÇÃO DE SCRIPTS
 -- ==========================================
@@ -1226,6 +1238,31 @@ task.spawn(function()
 		end
 		for _, o in ipairs(collect(true)) do
 			o.Visible = true
+		end
+	end
+end)
+
+-- Reserva: se o EditOpenButton não existir nesta versão, repinta o degradê colorido do contorno
+task.spawn(function()
+	for _, delaySec in ipairs({ 1, 2.5, 5 }) do
+		task.wait(delaySec)
+		local gui = getLoaderGui()
+		if gui then
+			for _, d in ipairs(gui:GetDescendants()) do
+				if d:IsA("UIGradient") and d.Parent and d.Parent:IsA("UIStroke") then
+					local colorful = false
+					for _, kp in ipairs(d.Color.Keypoints) do
+						local _, sat = kp.Value:ToHSV()
+						if sat > 0.35 then
+							colorful = true
+							break
+						end
+					end
+					if colorful then
+						d.Color = OPEN_BTN_COLOR
+					end
+				end
+			end
 		end
 	end
 end)
