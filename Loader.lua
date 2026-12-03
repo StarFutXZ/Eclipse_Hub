@@ -437,8 +437,6 @@ local function _d(data)
 	end))
 end
 
-local LOADER_TOKEN = _d("RWNsaXBzZUxvYWRlcjIwMjQ=")
-
 -- URL do servidor (Cloudflare) mascarado em Base64: não aparece em texto no script
 local BASE_URL = _d("aHR0cHM6Ly9lY2xpcHNlLXByb3h5LmFuZHJlcGVxdWVubzMxLndvcmtlcnMuZGV2")
 
@@ -527,26 +525,14 @@ end
 notify("Eclipse", "Acesso Autorizado! A carregar...")
 
 -- ==========================================
--- 2. CARREGAR SCRIPTS VIA CLOUDFLARE
+-- 2. LISTA DE SCRIPTS (quem decide é o Cloudflare)
+-- O loader NÃO valida nada sozinho: só envia key + HWID e usa o que o Cloudflare responder.
+-- Se não aprovar, não vem lista de scripts e o loader pára aqui.
 -- ==========================================
-local SCRIPT_LIST_URL = BASE_URL .. "/api/manifest?token=" .. LOADER_TOKEN
-local rawJson = getData(SCRIPT_LIST_URL)
+local GameScripts = data.scripts
 
-if not rawJson then
-	notify("Eclipse ERRO", "Falha ao carregar a lista de scripts.")
-	return
-end
-
-if string.find(rawJson, "ACESSO NEGADO") then
-	notify("Eclipse ERRO", "Token inválido. Verifica o Cloudflare.")
-	return
-end
-
-local parseSuccess, GameScripts = pcall(function()
-	return HttpService:JSONDecode(rawJson)
-end)
-if not parseSuccess or type(GameScripts) ~= "table" then
-	notify("Eclipse ERRO", "Erro no formato da lista de scripts.")
+if type(GameScripts) ~= "table" then
+	notify("Eclipse ERRO", "Resposta inválida do servidor.")
 	return
 end
 
