@@ -593,6 +593,11 @@ local Window = WindUI:CreateWindow({
 	},
 })
 
+-- Remove o botão de ecrã inteiro (□): ficam só o minimizar (−) e o fechar (X)
+pcall(function()
+	Window:DisableTopbarButtons({ "Fullscreen" })
+end)
+
 -- ==========================================
 -- 4. SISTEMA DE EXECUÇÃO DE SCRIPTS
 -- ==========================================
@@ -1102,6 +1107,126 @@ task.spawn(function()
 				return
 			end
 		end
+	end
+end)
+
+-- Plano B: se esta versão do WindUI não tiver DisableTopbarButtons, esconde o □ pelo nome.
+-- A lista da barra do topo reorganiza-se sozinha, ficando o − encostado ao X.
+task.spawn(function()
+	for _, delaySec in ipairs({ 0.4, 1.2 }) do
+		task.wait(delaySec)
+		local gui = getLoaderGui()
+		if gui then
+			for _, d in ipairs(gui:GetDescendants()) do
+				if d:IsA("GuiObject") then
+					local n = string.lower(d.Name)
+					if n == "fullscreen" or n == "maximize" or n == "maximise" then
+						d.Visible = false
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- Barra de título: remove o botão de ecrã inteiro (□) e deixa só  -  e  X  (o "-" fica ao lado do X)
+task.spawn(function()
+	-- 1) forma oficial do WindUI (se esta versão suportar)
+	pcall(function()
+		Window:DisableTopbarButtons({ "Fullscreen" })
+	end)
+	task.wait(1)
+
+	-- 2) reserva: procura os botões da barra de título e esconde o do meio
+	local gui = getLoaderGui()
+	if not gui then
+		return
+	end
+
+	local titleLabel: TextLabel? = nil
+	for _, d in ipairs(gui:GetDescendants()) do
+		if d:IsA("TextLabel") and d.Text == "Eclipse Hub" then
+			titleLabel = d
+			break
+		end
+	end
+	if not titleLabel then
+		return
+	end
+
+	local screen = gui.AbsoluteSize
+	local ty = titleLabel.AbsolutePosition.Y + titleLabel.AbsoluteSize.Y / 2
+	local tx = titleLabel.AbsolutePosition.X
+	local maxSide = screen.X * 0.06
+	local rowTol = screen.Y * 0.05
+
+	local function hasImage(o: Instance): boolean
+		if o:IsA("ImageLabel") or o:IsA("ImageButton") then
+			return true
+		end
+		for _, c in ipairs(o:GetDescendants()) do
+			if c:IsA("ImageLabel") or c:IsA("ImageButton") then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function collect()
+		local found = {}
+		for _, d in ipairs(gui:GetDescendants()) do
+			if d:IsA("GuiObject") and d.Visible then
+				local sz, pos = d.AbsoluteSize, d.AbsolutePosition
+				local cy = pos.Y + sz.Y / 2
+				local ratio = (sz.Y > 0) and (sz.X / sz.Y) or 0
+				if
+					sz.X >= 8
+					and sz.X <= maxSide
+					and sz.Y <= maxSide
+					and ratio > 0.7
+					and ratio < 1.4
+					and math.abs(cy - ty) < rowTol
+					and pos.X > tx + 40
+					and hasImage(d)
+				then
+					table.insert(found, d)
+				end
+			end
+		end
+		-- fica só com os mais "de fora" (ignora ícones dentro de outros botões)
+		local outer = {}
+		for _, d in ipairs(found) do
+			local nested = false
+			for _, o in ipairs(found) do
+				if o ~= d and d:IsDescendantOf(o) then
+					nested = true
+					break
+				end
+			end
+			if not nested then
+				table.insert(outer, d)
+			end
+		end
+		table.sort(outer, function(a, b)
+			return a.AbsolutePosition.X < b.AbsolutePosition.X
+		end)
+		return outer
+	end
+
+	local buttons = collect()
+	if #buttons >= 3 then
+		local fullscreenBtn = buttons[#buttons - 1] -- o do meio: □
+		local minimizeBtn = buttons[#buttons - 2] -- o da esquerda: -
+		local fullscreenPos = fullscreenBtn.Position
+		fullscreenBtn.Visible = false
+
+		-- se a barra não usar layout automático, o "-" ocupa o lugar do □
+		local parent = minimizeBtn.Parent
+		if parent and parent == fullscreenBtn.Parent and not parent:FindFirstChildOfClass("UIListLayout") then
+			minimizeBtn.Position = fullscreenPos
+		end
+	elseif #buttons < 2 then
+		warn("[Eclipse] Não encontrei os botões da barra de título.")
 	end
 end)
 
