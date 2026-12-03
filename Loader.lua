@@ -593,11 +593,6 @@ local Window = WindUI:CreateWindow({
 	},
 })
 
--- Remove o botão de ecrã inteiro (□): ficam só o minimizar (−) e o fechar (X)
-pcall(function()
-	Window:DisableTopbarButtons({ "Fullscreen" })
-end)
-
 -- ==========================================
 -- 4. SISTEMA DE EXECUÇÃO DE SCRIPTS
 -- ==========================================
@@ -1110,34 +1105,11 @@ task.spawn(function()
 	end
 end)
 
--- Plano B: se esta versão do WindUI não tiver DisableTopbarButtons, esconde o □ pelo nome.
--- A lista da barra do topo reorganiza-se sozinha, ficando o − encostado ao X.
+-- Barra de título: fica só  -  e  X  (remove o □ de ecrã inteiro).
+-- Seguro: só esconde o □ se houver exatamente 3 botões visíveis e, no fim,
+-- confirma que ficaram 2; se não ficarem, desfaz tudo e mostra os botões todos.
 task.spawn(function()
-	for _, delaySec in ipairs({ 0.4, 1.2 }) do
-		task.wait(delaySec)
-		local gui = getLoaderGui()
-		if gui then
-			for _, d in ipairs(gui:GetDescendants()) do
-				if d:IsA("GuiObject") then
-					local n = string.lower(d.Name)
-					if n == "fullscreen" or n == "maximize" or n == "maximise" then
-						d.Visible = false
-					end
-				end
-			end
-		end
-	end
-end)
-
--- Barra de título: remove o botão de ecrã inteiro (□) e deixa só  -  e  X  (o "-" fica ao lado do X)
-task.spawn(function()
-	-- 1) forma oficial do WindUI (se esta versão suportar)
-	pcall(function()
-		Window:DisableTopbarButtons({ "Fullscreen" })
-	end)
-	task.wait(1)
-
-	-- 2) reserva: procura os botões da barra de título e esconde o do meio
+	task.wait(0.9)
 	local gui = getLoaderGui()
 	if not gui then
 		return
@@ -1160,6 +1132,18 @@ task.spawn(function()
 	local maxSide = screen.X * 0.06
 	local rowTol = screen.Y * 0.05
 
+	-- visível de verdade = o próprio e todos os pais visíveis
+	local function shown(o: Instance): boolean
+		local n: Instance? = o
+		while n and n ~= gui do
+			if n:IsA("GuiObject") and not n.Visible then
+				return false
+			end
+			n = n.Parent
+		end
+		return true
+	end
+
 	local function hasImage(o: Instance): boolean
 		if o:IsA("ImageLabel") or o:IsA("ImageButton") then
 			return true
@@ -1172,10 +1156,11 @@ task.spawn(function()
 		return false
 	end
 
-	local function collect()
+	-- botões pequenos e quadrados na linha do título, à direita dele
+	local function collect(includeHidden: boolean)
 		local found = {}
 		for _, d in ipairs(gui:GetDescendants()) do
-			if d:IsA("GuiObject") and d.Visible then
+			if d:IsA("GuiObject") and (includeHidden or shown(d)) then
 				local sz, pos = d.AbsoluteSize, d.AbsolutePosition
 				local cy = pos.Y + sz.Y / 2
 				local ratio = (sz.Y > 0) and (sz.X / sz.Y) or 0
@@ -1193,7 +1178,7 @@ task.spawn(function()
 				end
 			end
 		end
-		-- fica só com os mais "de fora" (ignora ícones dentro de outros botões)
+		-- só os mais "de fora" (ignora ícones dentro de outros botões)
 		local outer = {}
 		for _, d in ipairs(found) do
 			local nested = false
@@ -1213,20 +1198,35 @@ task.spawn(function()
 		return outer
 	end
 
-	local buttons = collect()
-	if #buttons >= 3 then
-		local fullscreenBtn = buttons[#buttons - 1] -- o do meio: □
-		local minimizeBtn = buttons[#buttons - 2] -- o da esquerda: -
+	local hiddenByUs = {}
+	local before = collect(false)
+	print("[Eclipse] botões visíveis na barra de título: " .. #before)
+
+	if #before == 3 then
+		local fullscreenBtn = before[2] -- o do meio: □
+		local minimizeBtn = before[1] -- o da esquerda: -
 		local fullscreenPos = fullscreenBtn.Position
 		fullscreenBtn.Visible = false
+		table.insert(hiddenByUs, fullscreenBtn)
 
 		-- se a barra não usar layout automático, o "-" ocupa o lugar do □
 		local parent = minimizeBtn.Parent
 		if parent and parent == fullscreenBtn.Parent and not parent:FindFirstChildOfClass("UIListLayout") then
 			minimizeBtn.Position = fullscreenPos
 		end
-	elseif #buttons < 2 then
-		warn("[Eclipse] Não encontrei os botões da barra de título.")
+	end
+
+	-- verificação final: têm de ficar pelo menos 2 botões (- e X)
+	task.wait(0.4)
+	local after = collect(false)
+	if #after < 2 then
+		warn("[Eclipse] Só ficaram " .. #after .. " botões na barra de título; a repor os botões.")
+		for _, o in ipairs(hiddenByUs) do
+			o.Visible = true
+		end
+		for _, o in ipairs(collect(true)) do
+			o.Visible = true
+		end
 	end
 end)
 
