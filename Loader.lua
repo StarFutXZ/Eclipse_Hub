@@ -1442,6 +1442,7 @@ task.spawn(function()
 	for _, delaySec in ipairs({ 1.5, 2, 4 }) do
 		task.wait(delaySec)
 		pcall(compactButtons)
+		pcall(refreshAutoMarks)
 	end
 end)
 
@@ -1471,13 +1472,118 @@ local function cardDesc(entry): string
 	return table.concat(parts, "  ·  ")
 end
 
+-- Ícone do raio do botão "Auto Execute": ligado = branco, mais forte e "preenchido"; desligado = como estava.
+-- (os ícones do WindUI são só contorno, por isso o preenchimento é feito sobrepondo cópias do ícone)
+local CardInstances = {} -- fKey -> cartão (GuiObject), preenchido na secção 9B
+local AutoIconCache = {}
+
+local function findAutoIcon(card: Instance): ImageLabel?
+	for _, d in ipairs(card:GetDescendants()) do
+		if d:IsA("TextLabel") and (d.Text == "Auto Execute" or d.Text == "Auto") then
+			local node: Instance? = d.Parent
+			for _ = 1, 4 do
+				if not node or node == card then
+					break
+				end
+				local hasRun = false
+				local found: ImageLabel? = nil
+				for _, c in ipairs(node:GetDescendants()) do
+					if c:IsA("TextLabel") and c.Text == "Executar" then
+						hasRun = true
+					end
+					if
+						not found
+						and c:IsA("ImageLabel")
+						and c.Name ~= "AutoFill"
+						and c.ImageRectSize.X > 0
+						and c.AbsoluteSize.X >= 8
+						and c.AbsoluteSize.X <= 40
+					then
+						found = c
+					end
+				end
+				if hasRun then
+					return nil -- já subiu até ao contentor dos dois botões
+				end
+				if found then
+					return found
+				end
+				node = node.Parent
+			end
+		end
+	end
+	return nil
+end
+
+local function applyAutoIcon(key: string, active: boolean)
+	local card = CardInstances[key]
+	if not card or not card.Parent then
+		return
+	end
+
+	local icon = AutoIconCache[key]
+	if not icon or not icon.Parent then
+		icon = findAutoIcon(card)
+		AutoIconCache[key] = icon
+	end
+	if not icon then
+		return
+	end
+
+	-- guarda o aspeto "desligado" original (1ª vez)
+	if icon:GetAttribute("EclipseOffColor") == nil then
+		icon:SetAttribute("EclipseOffColor", icon.ImageColor3)
+		icon:SetAttribute("EclipseOffTransp", icon.ImageTransparency)
+	end
+
+	for _, c in ipairs(icon:GetChildren()) do
+		if c.Name == "AutoFill" then
+			c:Destroy()
+		end
+	end
+
+	if not active then
+		icon.ImageColor3 = icon:GetAttribute("EclipseOffColor")
+		icon.ImageTransparency = icon:GetAttribute("EclipseOffTransp")
+		return
+	end
+
+	local white = Color3.new(1, 1, 1)
+	icon.ImageColor3 = white
+	icon.ImageTransparency = 0
+
+	local size = icon.AbsoluteSize.X
+	if size < 8 then
+		size = 18
+	end
+	for _, ring in ipairs({ 0.05, 0.09, 0.12 }) do
+		local r = size * ring
+		for i = 0, 7 do
+			local ang = i * math.pi / 4
+			local c = Instance.new("ImageLabel")
+			c.Name = "AutoFill"
+			c.BackgroundTransparency = 1
+			c.Image = icon.Image
+			c.ImageRectOffset = icon.ImageRectOffset
+			c.ImageRectSize = icon.ImageRectSize
+			c.ImageColor3 = white
+			c.Size = UDim2.fromScale(1, 1)
+			c.Position = UDim2.fromOffset(math.cos(ang) * r, math.sin(ang) * r)
+			c.ZIndex = icon.ZIndex
+			c.Parent = icon
+		end
+	end
+end
+
 refreshAutoMarks = function()
-	for _, e in pairs(ScriptCards) do
+	for key, e in pairs(ScriptCards) do
 		if e.card then
 			pcall(function()
 				e.card:SetDesc(cardDesc(e))
 			end)
 		end
+		local active = autoExecData.enabled and autoExecData.script == e.name and autoExecData.game == e.game
+		pcall(applyAutoIcon, key, active and true or false)
 	end
 end
 
@@ -1652,6 +1758,7 @@ task.spawn(function()
 
 				if bestCard then
 					usedCards[bestCard] = true
+					CardInstances[getFavKey(gName, info.name)] = bestCard
 					table.insert(entries, { game = gName, name = info.name, url = info.url, card = bestCard })
 				else
 					-- Plano B: botão normal no fim da aba, para nunca ficares sem poder favoritar
@@ -1906,6 +2013,8 @@ task.spawn(function()
 			end
 		end)
 	end
+
+	pcall(refreshAutoMarks)
 
 	log("Estrelas de favorito prontas: " .. attachedCount .. " coladas ao cartão, " .. #floating .. " flutuantes")
 end)
