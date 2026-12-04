@@ -1500,12 +1500,17 @@ local function findAutoIcon(card: Instance): (ImageLabel?, TextLabel?)
 	local lcx = label.AbsolutePosition.X + label.AbsoluteSize.X / 2
 	local lcy = label.AbsolutePosition.Y + label.AbsoluteSize.Y / 2
 
+	-- tamanho máximo do ícone: no telemóvel a interface vem ampliada, por isso o limite acompanha o ecrã
+	local screenGui = card:FindFirstAncestorOfClass("ScreenGui")
+	local screenW = screenGui and screenGui.AbsoluteSize.X or 1000
+	local maxIcon = math.max(40, screenW * 0.04)
+
 	local best: ImageLabel? = nil
 	local bestDx = math.huge
 	for _, c in ipairs(card:GetDescendants()) do
 		if c:IsA("ImageLabel") and c.Name ~= "AutoFill" and c.Visible then
 			local sz = c.AbsoluteSize
-			if sz.X >= 8 and sz.X <= 40 and sz.Y >= 8 and sz.Y <= 40 then
+			if sz.X >= 8 and sz.X <= maxIcon and sz.Y >= 8 and sz.Y <= maxIcon then
 				local cx = c.AbsolutePosition.X + sz.X / 2
 				local cy = c.AbsolutePosition.Y + sz.Y / 2
 				if math.abs(cy - lcy) < math.max(label.AbsoluteSize.Y, sz.Y) * 0.8 then
