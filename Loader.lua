@@ -1593,10 +1593,11 @@ local function applyAutoIcon(key: string, active: boolean)
 		if size < 8 then
 			size = 18
 		end
-		for _, ring in ipairs({ 0.05, 0.09, 0.12 }) do
+		-- 4 anéis x 16 direções: cobre também o centro dos dois "triângulos" do raio (que ficavam vazios)
+		for _, ring in ipairs({ 0.04, 0.08, 0.115, 0.14 }) do
 			local r = size * ring
-			for i = 0, 7 do
-				local ang = i * math.pi / 4
+			for i = 0, 15 do
+				local ang = i * math.pi / 8
 				local c = Instance.new("ImageLabel")
 				c.Name = "AutoFill"
 				c.BackgroundTransparency = 1
