@@ -1320,20 +1320,20 @@ task.spawn(function()
 	end
 end)
 
--- PC: botões dos cartões mais pequenos e lado a lado (no telemóvel fica como está).
--- Cartões de script: [Auto Execute 25%] [Executar 75%]   |   Favoritos: [Remover 25%] [Executar 75%]
+-- Botões dos cartões mais pequenos e lado a lado.
+-- PC: [Auto Execute 25%] [Executar 75%]   |   Favoritos: [Remover 25%] [Executar 75%]
+-- Telemóvel: igual, mas o botão da esquerda (20%) mostra só o ícone, sem texto.
 local function compactButtons()
 	local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-	if isMobile then
-		return
-	end
 	local gui = getLoaderGui()
 	if not gui then
 		return
 	end
 
 	local BTN_H = 28 -- altura dos botões (pixels) — muda aqui
-	local SIDE_PCT = 0.25 -- largura do botão da esquerda (Auto Execute / Remover); o Executar fica com o resto
+	-- largura do botão da esquerda (Auto Execute / Remover); o Executar fica com o resto
+	-- PC: 25% com texto  |  telemóvel: 20% só com o ícone
+	local SIDE_PCT = isMobile and 0.2 or 0.25
 	local GAP = 6
 
 	local function depthOf(inst: Instance): number
@@ -1413,14 +1413,20 @@ local function compactButtons()
 				-- esquerda: Auto Execute / Remover (25%)   |   direita: Executar (75%)
 				b2.LayoutOrder = 1
 				b1.LayoutOrder = 2
+				if bestO.Text == "Auto Execute" then
+					b2:SetAttribute("EclipseAutoBtn", true) -- para achar o ícone do raio mesmo com o texto escondido
+				end
 				b2.AutomaticSize = Enum.AutomaticSize.None
 				b1.AutomaticSize = Enum.AutomaticSize.None
 				b2.Size = UDim2.new(SIDE_PCT, -GAP / 2, 0, BTN_H)
 				b1.Size = UDim2.new(1 - SIDE_PCT, -GAP / 2, 0, BTN_H)
 
-				-- se "Auto Execute" não couber nos 25%, encurta para "Auto"
 				local sideLabel = bestO :: TextLabel
-				if sideLabel.Text == "Auto Execute" then
+				if isMobile then
+					-- telemóvel: só o ícone (sem texto)
+					sideLabel.Visible = false
+				elseif sideLabel.Text == "Auto Execute" then
+					-- PC: se "Auto Execute" não couber nos 25%, encurta para "Auto"
 					task.spawn(function()
 						task.wait(0.2)
 						if sideLabel.Parent and sideLabel.TextBounds.X > b2.AbsoluteSize.X - 46 then
@@ -1486,6 +1492,26 @@ local AutoIconCache = {}
 -- Procura o ícone do botão: a imagem pequena que está na MESMA linha do texto "Auto Execute"/"Auto"
 -- e mais perto dele (assim não confunde com o ícone do botão Executar).
 local function findAutoIcon(card: Instance): (ImageLabel?, TextLabel?)
+	-- tamanho máximo do ícone: no telemóvel a interface vem ampliada, por isso o limite acompanha o ecrã
+	local screenGui = card:FindFirstAncestorOfClass("ScreenGui")
+	local screenW = screenGui and screenGui.AbsoluteSize.X or 1000
+	local maxIcon = math.max(40, screenW * 0.04)
+
+	-- 1) botão marcado pelo layout compacto (funciona mesmo com o texto escondido no telemóvel)
+	for _, d in ipairs(card:GetDescendants()) do
+		if d:GetAttribute("EclipseAutoBtn") then
+			for _, c in ipairs(d:GetDescendants()) do
+				if c:IsA("ImageLabel") and c.Name ~= "AutoFill" then
+					local sz = c.AbsoluteSize
+					if sz.X >= 8 and sz.X <= maxIcon and sz.Y >= 8 and sz.Y <= maxIcon then
+						return c, nil
+					end
+				end
+			end
+		end
+	end
+
+	-- 2) senão: pela posição, junto ao texto "Auto Execute"/"Auto"
 	local label: TextLabel? = nil
 	for _, d in ipairs(card:GetDescendants()) do
 		if d:IsA("TextLabel") and (d.Text == "Auto Execute" or d.Text == "Auto") then
@@ -1499,11 +1525,6 @@ local function findAutoIcon(card: Instance): (ImageLabel?, TextLabel?)
 
 	local lcx = label.AbsolutePosition.X + label.AbsoluteSize.X / 2
 	local lcy = label.AbsolutePosition.Y + label.AbsoluteSize.Y / 2
-
-	-- tamanho máximo do ícone: no telemóvel a interface vem ampliada, por isso o limite acompanha o ecrã
-	local screenGui = card:FindFirstAncestorOfClass("ScreenGui")
-	local screenW = screenGui and screenGui.AbsoluteSize.X or 1000
-	local maxIcon = math.max(40, screenW * 0.04)
 
 	local best: ImageLabel? = nil
 	local bestDx = math.huge
