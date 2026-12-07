@@ -599,7 +599,7 @@ end)
 --
 -- O código do script (o loadstring) NÃO muda. O loader só troca os valores do
 -- getgenv().Config no momento de executar: os true/false, números, textos e o URL do webhook
--- que escolheres no menu (secção "Configuração" por baixo do script) são os que vão para o jogo.
+-- que escolheres no editor (lápis ✎ no cartão do script) são os que vão para o jogo.
 --
 -- O NOME tem de ser igual ao do manifest. Para dar configuração a outro script, copia o bloco.
 -- Formato de cada linha: { "Nome", valorPadrão } ; grupos: { "Grupo", { ...linhas... } } ;
@@ -730,102 +730,417 @@ local function applyScriptConfig(scriptName, source)
 	return source
 end
 
--- Interface: secção (recolhível) por baixo do cartão do script
-local function buildScriptConfigUI(Tab, scriptName)
-	local spec = ScriptConfigSpecs[scriptName]
-	local live = getLiveConfig(scriptName)
-	local controls = {} -- para o botão "Repor valores padrão"
-	local ready = false
-	task.delay(0.8, function()
-		ready = true
+-- Copia (em profundidade) os valores de "src" para "dst"
+local function assignDeep(dst, src)
+	for k, v in pairs(src) do
+		if type(v) == "table" and type(dst[k]) == "table" then
+			assignDeep(dst[k], v)
+		else
+			dst[k] = v
+		end
+	end
+end
+
+-- Lápis do cartão: ícone Lucide do WindUI, ou um lápis desenhado se não houver ícone
+local function makePencilButton(): TextButton
+	local GRAY = Color3.fromRGB(150, 150, 160)
+	local btn = Instance.new("TextButton")
+	btn.Name = "EditPencil"
+	btn.Text = ""
+	btn.BackgroundTransparency = 1
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = false
+	btn.AnchorPoint = Vector2.new(0.5, 0.5)
+
+	local tint = {} -- objetos que mudam de cor ao passar o rato
+
+	local okIcon = pcall(function()
+		local img = Instance.new("ImageLabel")
+		img.Name = "Icon"
+		img.BackgroundTransparency = 1
+		img.AnchorPoint = Vector2.new(0.5, 0.5)
+		img.Position = UDim2.fromScale(0.5, 0.5)
+		img.Size = UDim2.fromScale(0.8, 0.8)
+		img.ImageColor3 = GRAY
+		img.Parent = btn
+		if not applyLucide(img, { "pencil", "square-pen", "pen", "edit" }) then
+			img:Destroy()
+			error("sem ícone lucide")
+		end
+		table.insert(tint, { obj = img, prop = "ImageColor3" })
 	end)
 
-	local function addControls(section, items, tbl)
+	if not okIcon then
+		-- lápis desenhado: corpo + ponta, rodados 45°
+		local body = Instance.new("Frame")
+		body.AnchorPoint = Vector2.new(0.5, 0.5)
+		body.Position = UDim2.fromScale(0.56, 0.44)
+		body.Size = UDim2.fromScale(0.62, 0.2)
+		body.Rotation = -45
+		body.BackgroundColor3 = GRAY
+		body.BorderSizePixel = 0
+		body.Parent = btn
+		local bc = Instance.new("UICorner")
+		bc.CornerRadius = UDim.new(0.3, 0)
+		bc.Parent = body
+		table.insert(tint, { obj = body, prop = "BackgroundColor3" })
+
+		local tip = Instance.new("Frame")
+		tip.AnchorPoint = Vector2.new(0.5, 0.5)
+		tip.Position = UDim2.fromScale(0.2, 0.8)
+		tip.Size = UDim2.fromScale(0.2, 0.2)
+		tip.Rotation = 45
+		tip.BackgroundColor3 = GRAY
+		tip.BorderSizePixel = 0
+		tip.Parent = btn
+		table.insert(tint, { obj = tip, prop = "BackgroundColor3" })
+	end
+
+	local function paint(c)
+		for _, t in ipairs(tint) do
+			pcall(function()
+				t.obj[t.prop] = c
+			end)
+		end
+	end
+	btn.MouseEnter:Connect(function()
+		paint(Color3.new(1, 1, 1))
+	end)
+	btn.MouseLeave:Connect(function()
+		paint(GRAY)
+	end)
+	return btn
+end
+
+-- Editor da configuração: janela por cima do menu (abre ao clicar no lápis do cartão)
+local function openScriptConfigEditor(scriptName, card)
+	local spec = ScriptConfigSpecs[scriptName]
+	if not spec or not card then
+		return
+	end
+	local live = getLiveConfig(scriptName)
+
+	local screenGui = card:FindFirstAncestorOfClass("ScreenGui")
+	if not screenGui then
+		return
+	end
+	-- o editor fica dentro da janela do WindUI (acompanha-a quando a arrastas e herda a escala)
+	local root: Instance = card
+	while root.Parent and root.Parent ~= screenGui do
+		root = root.Parent
+	end
+	local host: Instance = root:IsA("GuiObject") and root or screenGui
+
+	local old = host:FindFirstChild("EclipseConfigEditor")
+	if old then
+		old:Destroy()
+	end
+
+	local Z = 600
+	local WHITE = Color3.new(1, 1, 1)
+	local TEXT = Color3.fromRGB(225, 225, 235)
+	local MUTED = Color3.fromRGB(165, 165, 178)
+
+	local overlay = Instance.new("TextButton")
+	overlay.Name = "EclipseConfigEditor"
+	overlay.Text = ""
+	overlay.AutoButtonColor = false
+	overlay.BackgroundColor3 = Color3.new(0, 0, 0)
+	overlay.BackgroundTransparency = 0.45
+	overlay.BorderSizePixel = 0
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.ZIndex = Z
+	overlay.Parent = host
+	local ovCorner = Instance.new("UICorner")
+	ovCorner.CornerRadius = UDim.new(0, 14)
+	ovCorner.Parent = overlay
+
+	local function close()
+		if overlay.Parent then
+			overlay:Destroy()
+		end
+	end
+	overlay.Activated:Connect(close)
+
+	local panel = Instance.new("Frame")
+	panel.Name = "Panel"
+	panel.Active = true -- apanha os cliques (não fecha ao clicar dentro)
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.Size = UDim2.fromScale(0.86, 0.88)
+	panel.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+	panel.BackgroundTransparency = 0.02
+	panel.BorderSizePixel = 0
+	panel.ZIndex = Z + 1
+	panel.Parent = overlay
+	local pCorner = Instance.new("UICorner")
+	pCorner.CornerRadius = UDim.new(0, 14)
+	pCorner.Parent = panel
+	local pStroke = Instance.new("UIStroke")
+	pStroke.Color = WHITE
+	pStroke.Transparency = 0.9
+	pStroke.Parent = panel
+
+	-- cabeçalho
+	local title = Instance.new("TextLabel")
+	title.BackgroundTransparency = 1
+	title.Position = UDim2.new(0, 16, 0, 0)
+	title.Size = UDim2.new(1, -60, 0, 44)
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 14
+	title.TextColor3 = WHITE
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Text = "Configuração · " .. scriptName
+	title.ZIndex = Z + 2
+	title.Parent = panel
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.AutoButtonColor = false
+	closeBtn.BackgroundTransparency = 1
+	closeBtn.AnchorPoint = Vector2.new(1, 0)
+	closeBtn.Position = UDim2.new(1, -8, 0, 6)
+	closeBtn.Size = UDim2.fromOffset(32, 32)
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 22
+	closeBtn.TextColor3 = MUTED
+	closeBtn.Text = "×"
+	closeBtn.ZIndex = Z + 2
+	closeBtn.Parent = panel
+	closeBtn.Activated:Connect(close)
+
+	-- corpo com scroll
+	local body = Instance.new("ScrollingFrame")
+	body.BackgroundTransparency = 1
+	body.BorderSizePixel = 0
+	body.Position = UDim2.new(0, 0, 0, 44)
+	body.Size = UDim2.new(1, 0, 1, -96)
+	body.CanvasSize = UDim2.new(0, 0, 0, 0)
+	body.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	body.ScrollBarThickness = 3
+	body.ScrollBarImageColor3 = Color3.fromRGB(120, 120, 130)
+	body.ZIndex = Z + 2
+	body.Parent = panel
+	local bodyList = Instance.new("UIListLayout")
+	bodyList.Padding = UDim.new(0, 6)
+	bodyList.SortOrder = Enum.SortOrder.LayoutOrder
+	bodyList.Parent = body
+	local bodyPad = Instance.new("UIPadding")
+	bodyPad.PaddingLeft = UDim.new(0, 12)
+	bodyPad.PaddingRight = UDim.new(0, 12)
+	bodyPad.PaddingBottom = UDim.new(0, 8)
+	bodyPad.Parent = body
+
+	-- rodapé
+	local function footerButton(text, primary, anchorX)
+		local b = Instance.new("TextButton")
+		b.AutoButtonColor = false
+		b.AnchorPoint = Vector2.new(anchorX, 1)
+		b.Position = UDim2.new(anchorX, anchorX == 1 and -12 or 12, 1, -10)
+		b.Size = UDim2.fromOffset(120, 30)
+		b.BackgroundColor3 = primary and WHITE or Color3.fromRGB(255, 255, 255)
+		b.BackgroundTransparency = primary and 0 or 0.9
+		b.BorderSizePixel = 0
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 12
+		b.TextColor3 = primary and Color3.fromRGB(20, 20, 24) or TEXT
+		b.Text = text
+		b.ZIndex = Z + 2
+		b.Parent = panel
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 9)
+		c.Parent = b
+		return b
+	end
+
+	local doneBtn = footerButton("Concluído", true, 1)
+	doneBtn.Activated:Connect(close)
+	local resetBtn = footerButton("Repor padrão", false, 0)
+
+	local render -- definido abaixo
+
+	resetBtn.Activated:Connect(function()
+		assignDeep(live, specToDefaults(spec))
+		saveScriptConfigs()
+		render()
+		notify("Configuração", "Valores padrão repostos.")
+	end)
+
+	-- linhas
+	local order = 0
+	local function makeRow(labelText)
+		order += 1
+		local row = Instance.new("Frame")
+		row.BackgroundColor3 = WHITE
+		row.BackgroundTransparency = 0.94
+		row.BorderSizePixel = 0
+		row.Size = UDim2.new(1, 0, 0, 36)
+		row.LayoutOrder = order
+		row.ZIndex = Z + 3
+		row.Parent = body
+		local rc = Instance.new("UICorner")
+		rc.CornerRadius = UDim.new(0, 8)
+		rc.Parent = row
+
+		local lbl = Instance.new("TextLabel")
+		lbl.BackgroundTransparency = 1
+		lbl.Position = UDim2.new(0, 12, 0, 0)
+		lbl.Size = UDim2.new(1, -170, 1, 0)
+		lbl.Font = Enum.Font.Gotham
+		lbl.TextSize = 13
+		lbl.TextColor3 = TEXT
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextTruncate = Enum.TextTruncate.AtEnd
+		lbl.Text = labelText
+		lbl.ZIndex = Z + 4
+		lbl.Parent = row
+		return row
+	end
+
+	local function makeGroupHeader(text)
+		order += 1
+		local h = Instance.new("TextLabel")
+		h.BackgroundTransparency = 1
+		h.Size = UDim2.new(1, 0, 0, 26)
+		h.Font = Enum.Font.GothamBold
+		h.TextSize = 13
+		h.TextColor3 = WHITE
+		h.TextXAlignment = Enum.TextXAlignment.Left
+		h.Text = text
+		h.LayoutOrder = order
+		h.ZIndex = Z + 3
+		h.Parent = body
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 4)
+		pad.PaddingTop = UDim.new(0, 8)
+		pad.Parent = h
+	end
+
+	local function addItems(items, tbl)
 		for _, item in ipairs(items) do
 			local key, default = item[1], item[2]
 
 			if type(default) == "table" then
-				-- grupo (ex.: "Buy Haki") = secção própria
-				local sub = Tab:Section({ Title = key })
-				addControls(sub, default, tbl[key])
+				makeGroupHeader(key)
+				addItems(default, tbl[key])
 			elseif type(default) == "boolean" then
-				local el = section:Toggle({
-					Title = key,
-					Value = tbl[key],
-					Callback = function(state)
-						if not ready then
-							return
-						end
-						tbl[key] = state and true or false
-						saveScriptConfigs()
-					end,
-				})
-				table.insert(controls, { el = el, tbl = tbl, key = key, default = default })
+				local row = makeRow(key)
+				local track = Instance.new("TextButton")
+				track.Text = ""
+				track.AutoButtonColor = false
+				track.AnchorPoint = Vector2.new(1, 0.5)
+				track.Position = UDim2.new(1, -12, 0.5, 0)
+				track.Size = UDim2.fromOffset(42, 22)
+				track.BorderSizePixel = 0
+				track.ZIndex = Z + 4
+				track.Parent = row
+				local tc = Instance.new("UICorner")
+				tc.CornerRadius = UDim.new(1, 0)
+				tc.Parent = track
+				local knob = Instance.new("Frame")
+				knob.AnchorPoint = Vector2.new(0, 0.5)
+				knob.Size = UDim2.fromOffset(16, 16)
+				knob.BorderSizePixel = 0
+				knob.ZIndex = Z + 5
+				knob.Parent = track
+				local kc = Instance.new("UICorner")
+				kc.CornerRadius = UDim.new(1, 0)
+				kc.Parent = knob
+
+				local function paint()
+					local on = tbl[key] == true
+					track.BackgroundColor3 = on and WHITE or Color3.fromRGB(70, 70, 78)
+					knob.BackgroundColor3 = on and Color3.fromRGB(26, 26, 30) or Color3.fromRGB(170, 170, 180)
+					knob.Position = on and UDim2.new(1, -19, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)
+				end
+				paint()
+				track.Activated:Connect(function()
+					tbl[key] = not (tbl[key] == true)
+					paint()
+					saveScriptConfigs()
+				end)
 			elseif item.options then
-				local el = section:Dropdown({
-					Title = key,
-					Values = item.options,
-					Value = tbl[key],
-					Callback = function(option)
-						if not ready then
-							return
-						end
-						tbl[key] = option
-						saveScriptConfigs()
-					end,
-				})
-				table.insert(controls, { el = el, tbl = tbl, key = key, default = default })
+				local row = makeRow(key)
+				local btn = Instance.new("TextButton")
+				btn.AutoButtonColor = false
+				btn.AnchorPoint = Vector2.new(1, 0.5)
+				btn.Position = UDim2.new(1, -10, 0.5, 0)
+				btn.Size = UDim2.fromOffset(110, 26)
+				btn.BackgroundColor3 = WHITE
+				btn.BackgroundTransparency = 0.9
+				btn.BorderSizePixel = 0
+				btn.Font = Enum.Font.GothamBold
+				btn.TextSize = 12
+				btn.TextColor3 = WHITE
+				btn.Text = tostring(tbl[key])
+				btn.ZIndex = Z + 4
+				btn.Parent = row
+				local bc = Instance.new("UICorner")
+				bc.CornerRadius = UDim.new(0, 8)
+				bc.Parent = btn
+				btn.Activated:Connect(function()
+					local opts = item.options
+					local idx = table.find(opts, tbl[key]) or 0
+					tbl[key] = opts[(idx % #opts) + 1]
+					btn.Text = tostring(tbl[key])
+					saveScriptConfigs()
+				end)
 			else
 				local isNumber = type(default) == "number"
-				local el = section:Input({
-					Title = key,
-					Desc = isNumber and "Número." or "Texto (cola aqui, por exemplo, o URL).",
-					Value = tostring(tbl[key]),
-					Placeholder = isNumber and tostring(default) or "...",
-					Callback = function(text)
-						if not ready then
+				local row = makeRow(key)
+				local box = Instance.new("TextBox")
+				box.AnchorPoint = Vector2.new(1, 0.5)
+				box.Position = UDim2.new(1, -10, 0.5, 0)
+				box.Size = UDim2.fromOffset(isNumber and 90 or 150, 26)
+				box.BackgroundColor3 = WHITE
+				box.BackgroundTransparency = 0.9
+				box.BorderSizePixel = 0
+				box.Font = Enum.Font.Gotham
+				box.TextSize = 12
+				box.TextColor3 = WHITE
+				box.PlaceholderColor3 = Color3.fromRGB(130, 130, 140)
+				box.PlaceholderText = isNumber and tostring(default) or "cola aqui o URL..."
+				box.ClearTextOnFocus = false
+				box.TextXAlignment = Enum.TextXAlignment.Left
+				box.TextTruncate = Enum.TextTruncate.AtEnd
+				box.Text = tostring(tbl[key])
+				box.ZIndex = Z + 4
+				box.Parent = row
+				local bc = Instance.new("UICorner")
+				bc.CornerRadius = UDim.new(0, 8)
+				bc.Parent = box
+				local bp = Instance.new("UIPadding")
+				bp.PaddingLeft = UDim.new(0, 8)
+				bp.PaddingRight = UDim.new(0, 8)
+				bp.Parent = box
+
+				box.FocusLost:Connect(function()
+					if isNumber then
+						local n = tonumber(box.Text)
+						if not n then
+							notify("Valor inválido", key .. " tem de ser um número.")
+							box.Text = tostring(tbl[key])
 							return
 						end
-						if isNumber then
-							local n = tonumber(text)
-							if not n then
-								notify("Valor inválido", key .. " tem de ser um número.")
-								return
-							end
-							tbl[key] = n
-						else
-							tbl[key] = tostring(text)
-						end
-						saveScriptConfigs()
-					end,
-				})
-				table.insert(controls, { el = el, tbl = tbl, key = key, default = default })
+						tbl[key] = n
+					else
+						tbl[key] = box.Text
+					end
+					saveScriptConfigs()
+				end)
 			end
 		end
 	end
 
-	local main = Tab:Section({ Title = "Configuração · " .. scriptName })
-	main:Paragraph({
-		Title = "Opções do script",
-		Desc = "Estes valores são usados quando carregas em Executar (ou no Auto Execute). Ficam guardados.",
-	})
-	addControls(main, spec, live)
-
-	main:Button({
-		Title = "Repor valores padrão",
-		Desc = "Volta a todos os valores originais do script.",
-		Icon = "rotate-ccw",
-		Callback = function()
-			for _, c in ipairs(controls) do
-				c.tbl[c.key] = c.default
-				pcall(function()
-					c.el:Set(c.default)
-				end)
+	render = function()
+		for _, c in ipairs(body:GetChildren()) do
+			if c:IsA("GuiObject") then
+				c:Destroy()
 			end
-			saveScriptConfigs()
-			notify("Configuração", "Valores padrão repostos.")
-		end,
-	})
+		end
+		order = 0
+		addItems(spec, live)
+	end
+	render()
 end
 
 -- ==========================================
@@ -1928,11 +2243,6 @@ for _, gameName in ipairs(Games) do
 					},
 				},
 			})
-
-			-- scripts com configuração (ex.: Eclipse Hub Kaitun): opções por baixo do cartão
-			if ScriptConfigSpecs[scriptInfo.name] then
-				buildScriptConfigUI(Tab, scriptInfo.name)
-			end
 		end
 	else
 		Tab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
@@ -2159,6 +2469,63 @@ task.spawn(function()
 		return true
 	end
 
+	-- Cola um botão extra (ex.: o lápis) ao canto do cartão, ao lado da estrela
+	-- "shift" = quantos tamanhos de estrela fica à esquerda da estrela
+	local function attachCorner(card: GuiObject, obj: GuiObject, hostName: string, shift: number): boolean
+		if hasLayout(card) then
+			return false
+		end
+		for _, c in ipairs(card:GetChildren()) do
+			if c.Name == hostName then
+				c:Destroy()
+			end
+		end
+
+		local wrap = Instance.new("Frame")
+		wrap.Name = hostName
+		wrap.BackgroundTransparency = 1
+		wrap.BorderSizePixel = 0
+		wrap.Active = false
+		wrap.Size = UDim2.fromOffset(0, 0)
+		wrap.ZIndex = 100
+		wrap.Parent = card
+
+		local probe = Instance.new("Frame")
+		probe.Name = "Probe"
+		probe.BackgroundTransparency = 1
+		probe.BorderSizePixel = 0
+		probe.Active = false
+		probe.Size = UDim2.fromOffset(10, 10)
+		probe.ZIndex = 100
+		probe.Parent = wrap
+
+		obj.AnchorPoint = Vector2.new(0.5, 0.5)
+		obj.ZIndex = 101
+		obj.Visible = true
+		obj.Parent = wrap
+
+		local function layout()
+			local k = probe.AbsoluteSize.X / 10
+			local cs = card.AbsoluteSize
+			if k <= 0 or cs.X < 8 or cs.Y < 8 then
+				return
+			end
+			local cp = card.AbsolutePosition
+			local wp = wrap.AbsolutePosition
+			local d, cx, cy = starGeom(cp, cs)
+			cx = cx - d * shift
+			obj.Size = UDim2.fromOffset(d / k, d / k)
+			obj.Position = UDim2.fromOffset((cx - wp.X) / k, (cy - wp.Y) / k)
+		end
+
+		layout()
+		card:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+		probe:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+		task.delay(0.5, layout)
+		task.delay(1.5, layout)
+		return true
+	end
+
 	-- Modo flutuante (só se algum cartão tiver layout direto)
 	local floating = {}
 	local overlay: Frame? = nil
@@ -2241,6 +2608,25 @@ task.spawn(function()
 			star.Visible = false
 			star.Parent = overlay
 			table.insert(floating, { card = e.card, star = star })
+		end
+
+		-- lápis ✎ (editar a configuração do script), ao lado da estrela
+		if ScriptConfigSpecs[e.name] then
+			local pencil = makePencilButton()
+			pencil.Activated:Connect(function()
+				openScriptConfigEditor(e.name, e.card)
+			end)
+			if not attachCorner(e.card, pencil, "EditHost", 1.5) then
+				pencil:Destroy()
+				-- plano B: botão normal na aba
+				GameTabs[e.game]:Button({
+					Title = "Configurar: " .. e.name,
+					Icon = "settings",
+					Callback = function()
+						openScriptConfigEditor(e.name, e.card)
+					end,
+				})
+			end
 		end
 	end
 
