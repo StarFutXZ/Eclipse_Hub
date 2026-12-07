@@ -61,5 +61,11 @@
       "url": "https://sydra.xyz/Loader.lua"
     }
   ],
-  "Steal An Egg": []
+  "Steal An Egg": [],
+  "Blox Fruits": [
+    {
+      "name": "Eclipse Hub Kaitun",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Eclipse_Hub/refs/heads/main/Script/Bloxfruits/Eclipse_Hub_Kaitun"
+    }
+  ]
 }
