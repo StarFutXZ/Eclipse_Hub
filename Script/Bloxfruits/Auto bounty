@@ -1,1 +1,559 @@
+-- == BLOX FRUITS · AUTO BOUNTY HUNTER (completo) ==
+-- executor: Xeno / Delta / Wave / Solara (keyless)
+-- roda: loadstring(game:HttpGet("<url-do-teu-raw>"))()
+-- footgun: hub público = ban wave quando o Blox Fruits detecta padrão de skill-fire. conta descartável.
 
+local Players            = game:GetService("Players")
+local RunService         = game:GetService("RunService")
+local ReplicatedStorage  = game:GetService("ReplicatedStorage")
+local UserInputService   = game:GetService("UserInputService")
+local VirtualUser        = game:GetService("VirtualUser")
+local HttpService        = game:GetService("HttpService")
+local TweenService       = game:GetService("TweenService")
+local LocalPlayer        = Players.LocalPlayer
+
+-- ============================================================
+-- CONFIG (tudo que dá pra tunar está aqui)
+-- ============================================================
+local CONFIG = {
+    -- target
+    targetTeam          = "Enemy",   -- "Enemy" | "Same" | "All"
+    ignoreFriends       = true,
+    ignoreV4            = true,
+    ignoreFruits        = { ["Portal"]=true, ["Kitsune"]=true, ["Dough"]=false },
+    minBounty           = 0,
+    maxBounty           = 5_000_000,
+    lockByUserId        = true,
+    predictionFactor    = 0.15,
+
+    -- combat
+    autoSkill           = true,
+    autoHaki            = true,
+    autoEquipBest       = true,
+    skillDelayMs        = 120,
+    skillOrder          = {"Z","X","C","V"},
+    meleeSlotName       = "Melee",
+    fruitSlotName       = "Blox Fruit",
+    swordSlotName       = "Sword",
+    gunSlotName         = "Gun",
+
+    -- movement
+    followEnabled       = true,
+    followRangeStuds    = 4,
+    followSpeed         = 45,
+    skyPanicEnabled     = true,
+    skyPanicHpPct       = 25,
+    skyPanicY           = 220,
+    yRunEnabled         = false,
+    yRunY               = 0,
+
+    -- safety
+    safeGateEnabled     = true,
+    safeHpMin           = 40,
+    safeHpMax           = 100,
+    requirePvP          = true,
+    ignoreSafeZone      = true,
+
+    -- session
+    antiAfk             = true,
+    autoRejoin          = true,
+    serverHopOnNoTarget = false,
+    tickMs              = 80,
+
+    -- hotkeys
+    keyToggleCombat     = Enum.KeyCode.Q,      -- held or toggle = toggle
+    keyToggleFollow     = Enum.KeyCode.F,
+    keyPanic            = Enum.KeyCode.P,
+    keyMenu             = Enum.KeyCode.Insert,
+}
+
+-- ============================================================
+-- SERVICES / HELPERS
+-- ============================================================
+local Remotes = ReplicatedStorage:FindFirstChild("Remotes")
+local CommF_  = Remotes and Remotes:FindFirstChild("CommF_")     -- skills
+local CommE   = Remotes and Remotes:FindFirstChild("CommE")      -- effects/teleport
+-- FILL: se CommF_ for nil, procura em ReplicatedStorage.Remotes com :GetChildren() e dumpa nomes.
+--       print(game:GetService("ReplicatedStorage").Remotes:GetChildren())
+
+local function getChar(p)
+    return p and p.Character
+end
+local function getHRP(p)
+    local c = getChar(p); return c and c:FindFirstChild("HumanoidRootPart")
+end
+local function getHum(p)
+    local c = getChar(p); return c and c:FindFirstChildOfClass("Humanoid")
+end
+local function alive(p)
+    local h = getHum(p); return h and h.Health > 0
+end
+local function dist(a, b)
+    local av, bv = getHRP(a), getHRP(b)
+    if not av or not bv then return math.huge end
+    return (av.Position - bv.Position).Magnitude
+end
+local function getBounty(p)
+    -- Blox Fruits guarda bounty em leaderstats normalmente
+    local ls = p:FindFirstChild("leaderstats")
+    local b  = ls and (ls:FindFirstChild("Bounty") or ls:FindFirstChild("Beli"))
+    return b and b.Value or 0
+end
+local function hasV4(p)
+    -- FILL: confirma o atributo. versão atual: player:GetAttribute("RaceV4")
+    return p:GetAttribute("RaceV4") == true
+end
+local function inSafeZone(p)
+    -- FILL: Blox Fruits marca SafeZone por região/atributo. checa ambos.
+    if p:GetAttribute("SafeZone") then return true end
+    local hrp = getHRP(p)
+    if not hrp then return true end
+    -- heurística: se fora do mar e longe de spawn, assume fora. troca por região real se conhecer.
+    return false
+end
+local function isFriend(p)
+    return LocalPlayer:IsFriendsWith(p.UserId)
+end
+local function getEquippedTool()
+    local c = getChar(LocalPlayer); if not c then return nil end
+    return c:FindFirstChildOfClass("Tool")
+end
+local function fireSkill(key)
+    if not CommF_ then return end
+    pcall(function() CommF_:FireServer(key) end)
+    -- FILL: alguns tools precisam {key, toolName}. se skill não sai, muda pra:
+    --   local t = getEquippedTool(); CommF_:FireServer(key, t and t.Name)
+end
+
+-- ============================================================
+-- ESTADO
+-- ============================================================
+local State = {
+    running      = false,
+    following    = false,
+    target       = nil,
+    lastSkill    = 0,
+    lastJump     = 0,
+    panicActive  = false,
+}
+
+-- ============================================================
+-- GUI
+-- ============================================================
+local function mk(inst, props, parent)
+    local o = Instance.new(inst)
+    for k,v in pairs(props or {}) do o[k] = v end
+    if parent then o.Parent = parent end
+    return o
+end
+
+local ScreenGui = mk("ScreenGui", {
+    Name = "BountyHunterUI", ResetOnSpawn = false,
+    IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    Parent = (gethui and gethui()) or game:GetService("CoreGui"),
+})
+
+local Main = mk("Frame", {
+    Name="Main", Size=UDim2.fromOffset(560,380),
+    Position=UDim2.new(0.5,-280,0.5,-190),
+    BackgroundColor3=Color3.fromRGB(18,18,22),
+    BorderSizePixel=0, Active=true, Draggable=true,
+}, ScreenGui)
+mk("UICorner", {CornerRadius=UDim.new(0,10)}, Main)
+mk("UIStroke", {Color=Color3.fromRGB(60,60,75), Thickness=1}, Main)
+
+local Title = mk("TextLabel", {
+    Size=UDim2.new(1,0,0,30), BackgroundColor3=Color3.fromRGB(24,24,30),
+    Text="  bounty hunter · blox fruits", TextXAlignment=Enum.TextXAlignment.Left,
+    TextColor3=Color3.fromRGB(220,220,230), Font=Enum.Font.GothamBold,
+    TextSize=14, BorderSizePixel=0,
+}, Main)
+mk("UICorner", {CornerRadius=UDim.new(0,10)}, Title)
+
+-- tabs
+local TabBar = mk("Frame", {
+    Position=UDim2.new(0,0,0,30), Size=UDim2.new(1,0,0,28),
+    BackgroundColor3=Color3.fromRGB(22,22,28), BorderSizePixel=0,
+}, Main)
+local TabFrames = {}
+local TabBtns = {}
+local function addTab(name, i, total)
+    local btn = mk("TextButton", {
+        Size=UDim2.new(1/total,0,1,0), Position=UDim2.new((i-1)/total,0,0,0),
+        BackgroundColor3=Color3.fromRGB(22,22,28), Text=name,
+        TextColor3=Color3.fromRGB(160,160,175), Font=Enum.Font.Gotham,
+        TextSize=12, BorderSizePixel=0, AutoButtonColor=false,
+    }, TabBar)
+    local f = mk("ScrollingFrame", {
+        Position=UDim2.new(0,0,0,60), Size=UDim2.new(1,0,1,-60),
+        BackgroundTransparency=1, BorderSizePixel=0,
+        ScrollBarThickness=4, CanvasSize=UDim2.new(0,0,0,0),
+        AutomaticCanvasSize=Enum.AutomaticSize.Y,
+        Visible=(i==1),
+    }, Main)
+    TabFrames[name] = f
+    TabBtns[name] = btn
+    btn.MouseButton1Click:Connect(function()
+        for n,f2 in pairs(TabFrames) do f2.Visible = (n==name) end
+        for n,b in pairs(TabBtns) do
+            b.TextColor3 = (n==name) and Color3.fromRGB(230,230,240) or Color3.fromRGB(160,160,175)
+        end
+    end)
+end
+local tabNames = {"Radar","Combat","Movement","Safety","Session","Config"}
+for i,n in ipairs(tabNames) do addTab(n, i, #tabNames) end
+
+-- helper pra linha de toggle / número
+local rowY = {Radar=0,Combat=0,Movement=0,Safety=0,Session=0,Config=0}
+local function row(tab, label, widget)
+    local f = TabFrames[tab]; local y = rowY[tab]; rowY[tab] = y + 26
+    local lbl = mk("TextLabel", {
+        Position=UDim2.new(0,10,0,y), Size=UDim2.new(0.55,0,0,22),
+        BackgroundTransparency=1, Text=label, TextXAlignment=Enum.TextXAlignment.Left,
+        TextColor3=Color3.fromRGB(200,200,215), Font=Enum.Font.Gotham, TextSize=12,
+    }, f)
+    if widget then widget.Position=UDim2.new(0.6,0,0,y); widget.Parent=f end
+end
+local function toggle(tab, label, get, set)
+    local b = mk("TextButton", {
+        Size=UDim2.new(0,50,0,20), BackgroundColor3=Color3.fromRGB(45,45,55),
+        Text="", BorderSizePixel=0, AutoButtonColor=false,
+    })
+    mk("UICorner", {CornerRadius=UDim.new(0,4)}, b)
+    local dot = mk("Frame", {Size=UDim2.fromOffset(18,16), Position=UDim2.fromOffset(2,2),
+        BackgroundColor3=Color3.fromRGB(90,90,100), BorderSizePixel=0}, b)
+    mk("UICorner", {CornerRadius=UDim.new(0,4)}, dot)
+    local on = get()
+    local function paint()
+        dot.Position = on and UDim2.fromOffset(30,2) or UDim2.fromOffset(2,2)
+        dot.BackgroundColor3 = on and Color3.fromRGB(90,200,130) or Color3.fromRGB(90,90,100)
+    end; paint()
+    b.MouseButton1Click:Connect(function() on = not on; set(on); paint() end)
+    row(tab, label, b)
+end
+local function slider(tab, label, min, max, get, set, isInt)
+    local box = mk("Frame", {Size=UDim2.new(0,140,0,20), BackgroundTransparency=1})
+    local bar = mk("Frame", {Size=UDim2.new(1,0,0,6), Position=UDim2.new(0,0,0,7),
+        BackgroundColor3=Color3.fromRGB(45,45,55), BorderSizePixel=0}, box)
+    mk("UICorner", {CornerRadius=UDim.new(0,3)}, bar)
+    local fill = mk("Frame", {Size=UDim2.new(0,0,1,0), BackgroundColor3=Color3.fromRGB(90,160,240),
+        BorderSizePixel=0}, bar)
+    local val = mk("TextLabel", {Size=UDim2.new(0,40,1,0), Position=UDim2.new(1,4,0,0),
+        BackgroundTransparency=1, TextColor3=Color3.fromRGB(200,200,215),
+        Font=Enum.Font.Gotham, TextSize=11, Text=tostring(get())}, box)
+    local dragging = false
+    local function paint()
+        local p = (get()-min)/(max-min)
+        fill.Size = UDim2.new(math.clamp(p,0,1),0,1,0)
+        val.Text = tostring(isInt and math.floor(get()) or math.floor(get()))
+    end; paint()
+    bar.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then dragging=true end end)
+    UserInputService.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then dragging=false end end)
+    UserInputService.InputChanged:Connect(function(i)
+        if dragging and i.UserInputType==Enum.UserInputType.MouseMovement then
+            local ax = bar.AbsolutePosition.X; local w = bar.AbsoluteSize.X
+            local p = math.clamp((i.Position.X-ax)/w,0,1)
+            local v = min+(max-min)*p
+            set(isInt and math.floor(v) or v); paint()
+        end
+    end)
+    row(tab, label, box)
+end
+
+-- Radar: lista viva
+local RadarList = mk("ScrollingFrame", {
+    Position=UDim2.new(0,10,0,0), Size=UDim2.new(1,-20,1,-10),
+    BackgroundTransparency=1, BorderSizePixel=0,
+    ScrollBarThickness=4, CanvasSize=UDim2.new(0,0,0,0),
+    AutomaticCanvasSize=Enum.AutomaticSize.Y, Visible=false,
+}, TabFrames.Radar)
+
+toggle("Radar","mostrar aliados", function() return CONFIG.targetTeam~="Enemy" end, function(v) CONFIG.targetTeam = v and "All" or "Enemy" end)
+toggle("Radar","ignorar amigos", function() return CONFIG.ignoreFriends end, function(v) CONFIG.ignoreFriends=v end)
+toggle("Radar","ignorar V4 ativo", function() return CONFIG.ignoreV4 end, function(v) CONFIG.ignoreV4=v end)
+slider("Radar","bounty min",0,5_000_000, function() return CONFIG.minBounty end, function(v) CONFIG.minBounty=v end, true)
+slider("Radar","bounty max",0,5_000_000, function() return CONFIG.maxBounty end, function(v) CONFIG.maxBounty=v end, true)
+
+toggle("Combat","auto skill", function() return CONFIG.autoSkill end, function(v) CONFIG.autoSkill=v end)
+toggle("Combat","auto haki", function() return CONFIG.autoHaki end, function(v) CONFIG.autoHaki=v end)
+toggle("Combat","auto equip best", function() return CONFIG.autoEquipBest end, function(v) CONFIG.autoEquipBest=v end)
+slider("Combat","skill delay (ms)",40,500, function() return CONFIG.skillDelayMs end, function(v) CONFIG.skillDelayMs=v end, true)
+slider("Combat","prediction",0,0.5, function() return CONFIG.predictionFactor end, function(v) CONFIG.predictionFactor=v end)
+
+toggle("Movement","follow", function() return CONFIG.followEnabled end, function(v) CONFIG.followEnabled=v end)
+slider("Movement","follow range",1,20, function() return CONFIG.followRangeStuds end, function(v) CONFIG.followRangeStuds=v end, true)
+slider("Movement","follow speed",10,120, function() return CONFIG.followSpeed end, function(v) CONFIG.followSpeed=v end, true)
+toggle("Movement","sky panic", function() return CONFIG.skyPanicEnabled end, function(v) CONFIG.skyPanicEnabled=v end)
+slider("Movement","panic hp %",5,80, function() return CONFIG.skyPanicHpPct end, function(v) CONFIG.skyPanicHpPct=v end, true)
+slider("Movement","panic Y",100,600, function() return CONFIG.skyPanicY end, function(v) CONFIG.skyPanicY=v end, true)
+
+toggle("Safety","safe hp gate", function() return CONFIG.safeGateEnabled end, function(v) CONFIG.safeGateEnabled=v end)
+slider("Safety","hp min",1,100, function() return CONFIG.safeHpMin end, function(v) CONFIG.safeHpMin=v end, true)
+slider("Safety","hp max",1,100, function() return CONFIG.safeHpMax end, function(v) CONFIG.safeHpMax=v end, true)
+toggle("Safety","require pvp", function() return CONFIG.requirePvP end, function(v) CONFIG.requirePvP=v end)
+toggle("Safety","ignore safe zone", function() return CONFIG.ignoreSafeZone end, function(v) CONFIG.ignoreSafeZone=v end)
+
+toggle("Session","anti-afk", function() return CONFIG.antiAfk end, function(v) CONFIG.antiAfk=v end)
+toggle("Session","auto rejoin", function() return CONFIG.autoRejoin end, function(v) CONFIG.autoRejoin=v end)
+toggle("Session","hop se sem alvo", function() return CONFIG.serverHopOnNoTarget end, function(v) CONFIG.serverHopOnNoTarget=v end)
+
+-- Config tab: save / load
+local saveBtn = mk("TextButton", {Size=UDim2.new(0,120,0,24), BackgroundColor3=Color3.fromRGB(45,45,55),
+    Text="save config", TextColor3=Color3.fromRGB(220,220,230), Font=Enum.Font.Gotham, TextSize=12,
+    BorderSizePixel=0})
+mk("UICorner",{CornerRadius=UDim.new(0,4)},saveBtn)
+row("Config","",saveBtn)
+saveBtn.MouseButton1Click:Connect(function()
+    local ok, enc = pcall(function() return HttpService:JSONEncode(CONFIG) end)
+    if ok then
+        if writefile then writefile("bounty_config.json", enc) end
+        print("[bounty] config salvo")
+    end
+end)
+local loadBtn = mk("TextButton", {Size=UDim2.new(0,120,0,24), BackgroundColor3=Color3.fromRGB(45,45,55),
+    Text="load config", TextColor3=Color3.fromRGB(220,220,230), Font=Enum.Font.Gotham, TextSize=12,
+    BorderSizePixel=0})
+mk("UICorner",{CornerRadius=UDim.new(0,4)},loadBtn)
+row("Config","",loadBtn)
+loadBtn.MouseButton1Click:Connect(function()
+    if not (isfile and isfile("bounty_config.json")) then return end
+    local ok, dec = pcall(function() return HttpService:JSONDecode(readfile("bounty_config.json")) end)
+    if ok and type(dec)=="table" then
+        for k,v in pairs(dec) do CONFIG[k]=v end
+        print("[bounty] config carregado")
+    end
+end)
+
+-- ============================================================
+-- RADAR UPDATE
+-- ============================================================
+local rowByUser = {}
+local function radarTick()
+    local me = LocalPlayer
+    local seen = {}
+    local list = {}
+    for _,p in ipairs(Players:GetPlayers()) do
+        if p ~= me and alive(p) then
+            local ok = true
+            if CONFIG.ignoreFriends and isFriend(p) then ok=false end
+            if CONFIG.ignoreV4 and hasV4(p) then ok=false end
+            local bty = getBounty(p)
+            if bty < CONFIG.minBounty or bty > CONFIG.maxBounty then ok=false end
+            if CONFIG.targetTeam == "Enemy" and p.Team == me.Team then ok=false end
+            if ok then
+                list[#list+1] = {p=p, d=dist(me,p), b=bty}
+            end
+            seen[p.UserId] = true
+        end
+    end
+    table.sort(list, function(a,b) return a.d < b.d end)
+
+    for _, e in ipairs(list) do
+        local p = e.p
+        local rowObj = rowByUser[p.UserId]
+        if not rowObj then
+            rowObj = mk("TextButton", {Size=UDim2.new(1,-8,0,26), BackgroundColor3=Color3.fromRGB(26,26,32),
+                Text="", BorderSizePixel=0, AutoButtonColor=false}, RadarList)
+            mk("UICorner",{CornerRadius=UDim.new(0,4)},rowObj)
+            local lbl = mk("TextLabel", {Size=UDim2.new(0.6,0,1,0), Position=UDim2.new(0,6,0,0),
+                BackgroundTransparency=1, TextXAlignment=Enum.TextXAlignment.Left,
+                TextColor3=Color3.fromRGB(210,210,225), Font=Enum.Font.Gotham, TextSize=12}, rowObj)
+            local right = mk("TextLabel", {Size=UDim2.new(0.4,-6,1,0), Position=UDim2.new(0.6,0,0,0),
+                BackgroundTransparency=1, TextXAlignment=Enum.TextXAlignment.Right,
+                TextColor3=Color3.fromRGB(140,200,160), Font=Enum.Font.Gotham, TextSize=11}, rowObj)
+            local bar = mk("Frame", {Size=UDim2.new(1,0,0,2), Position=UDim2.new(0,0,1,-2),
+                BackgroundColor3=Color3.fromRGB(200,60,60), BorderSizePixel=0}, rowObj)
+            rowObj._lbl, rowObj._right, rowObj._bar = lbl, right, bar
+            rowObj.MouseButton1Click:Connect(function()
+                State.target = p
+                State.running = true
+                print("[bounty] alvo:", p.Name)
+            end)
+            rowByUser[p.UserId] = rowObj
+        end
+        rowObj._lbl.Text   = string.format("%s  [%d]", p.DisplayName, p.UserId)
+        rowObj._right.Text = string.format("%d studs · %s", math.floor(e.d), tostring(e.b))
+        local hp = getHum(p)
+        local pct = hp and (hp.Health/hp.MaxHealth) or 0
+        rowObj._bar.Size = UDim2.new(pct,0,0,2)
+        rowObj._bar.BackgroundColor3 = Color3.fromRGB(120+135*(1-pct), 60+140*pct, 60)
+        rowObj.LayoutOrder = -math.floor(e.d)
+    end
+    for uid, obj in pairs(rowByUser) do
+        if not seen[uid] then obj:Destroy(); rowByUser[uid]=nil end
+    end
+end
+
+-- ============================================================
+-- COMBATE
+-- ============================================================
+local function equipSlot(slotName)
+    if not CommF_ then return end
+    pcall(function() CommF_:FireServer("Equip", slotName) end)
+end
+local function equipBest()
+    if not CONFIG.autoEquipBest then return end
+    -- FILL: lógica de "melhor arma" depende do inventário. heurística simples:
+    --       tenta equipar melee primeiro, depois fruit. ajusta conforme teu loadout.
+    if not getEquippedTool() then
+        equipSlot(CONFIG.meleeSlotName)
+    end
+end
+local function combatTick(now)
+    local t = State.target
+    if not (State.running and t) then return end
+    if not alive(t) then State.target = nil; return end
+    if not alive(LocalPlayer) then return end
+
+    -- safety gate
+    local meH = getHum(LocalPlayer)
+    if CONFIG.safeGateEnabled and meH then
+        local pct = meH.Health/meH.MaxHealth*100
+        if pct < CONFIG.safeHpMin or pct > CONFIG.safeHpMax then return end
+    end
+    if CONFIG.requirePvP and not LocalPlayer:GetAttribute("PvP") then return end
+    if CONFIG.ignoreSafeZone and inSafeZone(t) then return end
+
+    -- equipa
+    equipBest()
+
+    -- haki
+    if CONFIG.autoHaki then
+        if not LocalPlayer:GetAttribute("Buso") then fireSkill("Buso Haki") end
+        if not LocalPlayer:GetAttribute("Ken")  then fireSkill("Observation Haki") end
+        -- FILL: os literais "Buso Haki"/"Observation Haki" mudam por patch. confirma com:
+        --       for _,t in ipairs(ReplicatedStorage.Remotes.CommF_:GetAttributes()) do print(t) end
+    end
+
+    -- skill
+    if CONFIG.autoSkill and (now - State.lastSkill) >= CONFIG.skillDelayMs/1000 then
+        local range = dist(LocalPlayer, t)
+        if range <= 25 then
+            for _, key in ipairs(CONFIG.skillOrder) do
+                fireSkill(key)
+            end
+            State.lastSkill = now
+        end
+    end
+end
+
+-- ============================================================
+-- MOVEMENT (follow + prediction + panic)
+-- ============================================================
+local function movementTick(dt)
+    if not alive(LocalPlayer) then return end
+    local myHRP = getHRP(LocalPlayer); if not myHRP then return end
+
+    -- panic
+    if CONFIG.skyPanicEnabled then
+        local h = getHum(LocalPlayer)
+        local pct = h and (h.Health/h.MaxHealth*100) or 100
+        if pct < CONFIG.skyPanicHpPct then
+            State.panicActive = true
+            local goal = myHRP.CFrame + Vector3.new(0, CONFIG.skyPanicY, 0)
+            myHRP.CFrame = myHRP.CFrame:Lerp(CFrame.new(goal.Position), 0.35)
+            return
+        else
+            State.panicActive = false
+        end
+    end
+
+    -- y-run
+    if CONFIG.yRunEnabled and myHRP.Position.Y < CONFIG.yRunY then
+        local target = CFrame.new(myHRP.Position.X, CONFIG.yRunY, myHRP.Position.Z)
+        myHRP.CFrame = myHRP.CFrame:Lerp(target, 0.25)
+    end
+
+    -- follow
+    local t = State.target
+    if not (CONFIG.followEnabled and State.following and t and alive(t)) then return end
+    local tHRP = getHRP(t); if not tHRP then return end
+    local d = (myHRP.Position - tHRP.Position).Magnitude
+    if d <= CONFIG.followRangeStuds then return end
+
+    -- prediction
+    local tv = tHRP.AssemblyLinearVelocity * CONFIG.predictionFactor
+    local goal = CFrame.new(tHRP.Position + tv + Vector3.new(0, 0, 0))
+    -- step proporcional à velocidade
+    local step = math.min(CONFIG.followSpeed * dt, d)
+    local dir = (goal.Position - myHRP.Position).Unit
+    myHRP.CFrame = CFrame.new(myHRP.Position + dir * step) * (myHRP.CFrame - myHRP.Position)
+end
+
+-- ============================================================
+-- SESSION (anti-afk, hop)
+-- ============================================================
+if CONFIG.antiAfk then
+    LocalPlayer.Idled:Connect(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end)
+end
+local function hopServer()
+    local ok, list = pcall(function()
+        return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/2753915549/servers/Public?sortOrder=Asc&limit=100"))
+    end)
+    if ok and list and list.data then
+        for _, s in ipairs(list.data) do
+            if s.playing < s.maxPlayers and s.id ~= game.JobId then
+                pcall(function()
+                    game:GetService("TeleportService"):TeleportToPlaceInstance(2753915549, s.id, LocalPlayer)
+                end)
+                return
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- LOOPS
+-- ============================================================
+task.spawn(function()
+    while true do
+        pcall(radarTick)
+        task.wait(0.5)
+    end
+end)
+
+RunService.Heartbeat:Connect(function(dt)
+    local now = os.clock()
+    pcall(combatTick, now)
+    pcall(movementTick, dt)
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(CONFIG.tickMs/1000)
+        if CONFIG.serverHopOnNoTarget and not State.target and State.running then
+            local anyone = false
+            for _,p in ipairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer and alive(p) then anyone = true; break end
+            end
+            if not anyone then hopServer() end
+        end
+    end
+end)
+
+-- ============================================================
+-- HOTKEYS
+-- ============================================================
+UserInputService.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.KeyCode == CONFIG.keyMenu then
+        Main.Visible = not Main.Visible
+    elseif input.KeyCode == CONFIG.keyToggleCombat then
+        State.running = not State.running
+        print("[bounty] combat:", State.running)
+    elseif input.KeyCode == CONFIG.keyToggleFollow then
+        State.following = not State.following
+        print("[bounty] follow:", State.following)
+    elseif input.KeyCode == CONFIG.keyPanic then
+        local hrp = getHRP(LocalPlayer)
+        if hrp then
+            State.target = nil; State.running=false; State.following=false
+            hrp.CFrame = hrp.CFrame + Vector3.new(0, CONFIG.skyPanicY, 0)
+        end
+    end
+end)
+
+print("[bounty] carregado · INSERT abre painel · Q toggle combat · F toggle follow · P panic")
