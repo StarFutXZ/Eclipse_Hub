@@ -871,14 +871,11 @@ local function openScriptConfigEditor(scriptName, card)
 	overlay.Text = ""
 	overlay.AutoButtonColor = false
 	overlay.BackgroundColor3 = Color3.new(0, 0, 0)
-	overlay.BackgroundTransparency = 0.45
+	overlay.BackgroundTransparency = 1 -- invisível: só serve para fechar ao tocar fora do painel
 	overlay.BorderSizePixel = 0
 	overlay.Size = UDim2.fromScale(1, 1)
 	overlay.ZIndex = Z
 	overlay.Parent = host
-	local ovCorner = Instance.new("UICorner")
-	ovCorner.CornerRadius = UDim.new(0, 14)
-	ovCorner.Parent = overlay
 
 	-- caixas de texto: valores ainda por gravar (garante que nada se perde ao fechar)
 	local commits = {}
@@ -909,7 +906,8 @@ local function openScriptConfigEditor(scriptName, card)
 	panel.Active = true -- apanha os cliques (não fecha ao clicar dentro)
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromScale(0.86, 0.88)
+	panel.Size = UDim2.fromOffset(400, 340) -- tamanho do editor (largura, altura) — muda aqui
+	panel.Visible = false -- aparece já posicionado (logo abaixo)
 	panel.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
 	panel.BackgroundTransparency = 0.02
 	panel.BorderSizePixel = 0
@@ -922,6 +920,40 @@ local function openScriptConfigEditor(scriptName, card)
 	pStroke.Color = WHITE
 	pStroke.Transparency = 0.9
 	pStroke.Parent = panel
+
+	-- posiciona o painel ao centro da área de conteúdo do menu e limita-o para caber lá dentro
+	task.spawn(function()
+		game:GetService("RunService").RenderStepped:Wait()
+		if not overlay.Parent then
+			return
+		end
+
+		-- escala (UIScale) acumulada entre o ecrã e o editor: converte pixéis em unidades da interface
+		local k = 1
+		local n: Instance? = overlay
+		while n and n ~= game do
+			for _, c in ipairs(n:GetChildren()) do
+				if c:IsA("UIScale") then
+					k *= c.Scale
+				end
+			end
+			n = n.Parent
+		end
+		if k <= 0 then
+			k = 1
+		end
+
+		local area: GuiObject = card:FindFirstAncestorOfClass("ScrollingFrame") or card
+		local op = overlay.AbsolutePosition
+		local cx = area.AbsolutePosition.X + area.AbsoluteSize.X / 2
+		local cy = area.AbsolutePosition.Y + area.AbsoluteSize.Y / 2
+
+		local w = math.clamp(area.AbsoluteSize.X / k - 24, 260, 400)
+		local h = math.clamp(area.AbsoluteSize.Y / k - 16, 220, 340)
+		panel.Size = UDim2.fromOffset(w, h)
+		panel.Position = UDim2.fromOffset((cx - op.X) / k, (cy - op.Y) / k)
+		panel.Visible = true
+	end)
 
 	-- cabeçalho
 	local title = Instance.new("TextLabel")
