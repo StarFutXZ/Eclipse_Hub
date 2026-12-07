@@ -657,11 +657,30 @@ if isfile and isfile(ScriptConfigFile) then
 	end
 end
 
+local warnedNoSave = false
 local function saveScriptConfigs()
-	if writefile then
-		pcall(function()
-			writefile(ScriptConfigFile, HttpService:JSONEncode(liveScriptConfigs))
-		end)
+	if not writefile then
+		if not warnedNoSave then
+			warnedNoSave = true
+			notify("Configuração", "O teu executor não consegue guardar ficheiros: as opções não ficam guardadas.")
+		end
+		return
+	end
+
+	-- junta o que já estava guardado (de outros scripts) com o que foi editado agora
+	local out = {}
+	for k, v in pairs(savedScriptConfigs) do
+		out[k] = v
+	end
+	for k, v in pairs(liveScriptConfigs) do
+		out[k] = v
+	end
+
+	local ok, err = pcall(function()
+		writefile(ScriptConfigFile, HttpService:JSONEncode(out))
+	end)
+	if not ok then
+		warn("[Eclipse] Não consegui guardar a configuração: " .. tostring(err))
 	end
 end
 
@@ -824,12 +843,18 @@ local function openScriptConfigEditor(scriptName, card)
 	if not screenGui then
 		return
 	end
-	-- o editor fica dentro da janela do WindUI (acompanha-a quando a arrastas e herda a escala)
-	local root: Instance = card
-	while root.Parent and root.Parent ~= screenGui do
-		root = root.Parent
+	-- o editor fica dentro da JANELA do WindUI (acompanha-a quando a arrastas e herda a escala).
+	-- A janela = o ancestral mais alto do cartão que NÃO ocupa quase o ecrã todo.
+	local screenW = screenGui.AbsoluteSize.X
+	local win: Instance? = nil
+	local node: Instance? = card.Parent
+	while node and node ~= screenGui do
+		if node:IsA("GuiObject") and node.AbsoluteSize.X >= 300 and node.AbsoluteSize.X < screenW * 0.9 then
+			win = node
+		end
+		node = node.Parent
 	end
-	local host: Instance = root:IsA("GuiObject") and root or screenGui
+	local host: Instance = win or screenGui
 
 	local old = host:FindFirstChild("EclipseConfigEditor")
 	if old then
@@ -855,8 +880,25 @@ local function openScriptConfigEditor(scriptName, card)
 	ovCorner.CornerRadius = UDim.new(0, 14)
 	ovCorner.Parent = overlay
 
+	-- caixas de texto: valores ainda por gravar (garante que nada se perde ao fechar)
+	local commits = {}
+	local saveToken = 0
+	local function saveSoon()
+		saveToken += 1
+		local t = saveToken
+		task.delay(0.4, function()
+			if t == saveToken then
+				saveScriptConfigs()
+			end
+		end)
+	end
+
 	local function close()
 		if overlay.Parent then
+			for _, c in ipairs(commits) do
+				pcall(c)
+			end
+			saveScriptConfigs()
 			overlay:Destroy()
 		end
 	end
@@ -953,7 +995,10 @@ local function openScriptConfigEditor(scriptName, card)
 	end
 
 	local doneBtn = footerButton("Concluído", true, 1)
-	doneBtn.Activated:Connect(close)
+	doneBtn.Activated:Connect(function()
+		close()
+		notify("Configuração", "Guardada.")
+	end)
 	local resetBtn = footerButton("Repor padrão", false, 0)
 
 	local render -- definido abaixo
@@ -1113,17 +1158,32 @@ local function openScriptConfigEditor(scriptName, card)
 				bp.PaddingRight = UDim.new(0, 8)
 				bp.Parent = box
 
-				box.FocusLost:Connect(function()
+				-- passa o texto da caixa para a configuração (devolve false se o número for inválido)
+				local function commit(): boolean
 					if isNumber then
 						local n = tonumber(box.Text)
 						if not n then
-							notify("Valor inválido", key .. " tem de ser um número.")
-							box.Text = tostring(tbl[key])
-							return
+							return false
 						end
 						tbl[key] = n
 					else
 						tbl[key] = box.Text
+					end
+					return true
+				end
+				table.insert(commits, commit)
+
+				box:GetPropertyChangedSignal("Text"):Connect(function()
+					if commit() then
+						saveSoon()
+					end
+				end)
+
+				box.FocusLost:Connect(function()
+					if not commit() then
+						notify("Valor inválido", key .. " tem de ser um número.")
+						box.Text = tostring(tbl[key])
+						return
 					end
 					saveScriptConfigs()
 				end)
@@ -1132,6 +1192,7 @@ local function openScriptConfigEditor(scriptName, card)
 	end
 
 	render = function()
+		table.clear(commits)
 		for _, c in ipairs(body:GetChildren()) do
 			if c:IsA("GuiObject") then
 				c:Destroy()
