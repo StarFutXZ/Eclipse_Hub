@@ -595,6 +595,240 @@ pcall(function()
 end)
 
 -- ==========================================
+-- CONFIGURAÇÃO DE SCRIPTS (ex.: Blox Fruits > Eclipse Hub Kaitun)
+--
+-- O código do script (o loadstring) NÃO muda. O loader só troca os valores do
+-- getgenv().Config no momento de executar: os true/false, números, textos e o URL do webhook
+-- que escolheres no menu (secção "Configuração" por baixo do script) são os que vão para o jogo.
+--
+-- O NOME tem de ser igual ao do manifest. Para dar configuração a outro script, copia o bloco.
+-- Formato de cada linha: { "Nome", valorPadrão } ; grupos: { "Grupo", { ...linhas... } } ;
+-- lista de opções: { "Team", "Pirates", options = { "Pirates", "Marines" } }
+-- ==========================================
+local ScriptConfigSpecs = {
+	["Eclipse Hub Kaitun"] = {
+		{ "Team", "Pirates", options = { "Pirates", "Marines" } },
+		{ "FastTween", true },
+		{ "AutoHop", false },
+		{ "HopWhenIdle", false },
+		{ "FpsBoost", true },
+		{ "FpsCap", 60 },
+		{ "RemoveSFX", true },
+		{ "BlockAcc", true },
+		{ "BlackScreen", false },
+		{ "DisableIslandLOD", false },
+		{ "Buy Haki", {
+			{ "Skyjump", true },
+			{ "Buso", true },
+			{ "Soru", true },
+			{ "Observation", true },
+		} },
+		{ "CursedDualKatana", true },
+		{ "SoulGuitar", true },
+		{ "FarmBoneForx2EXP", false },
+		{ "Auto Hop API", {
+			{ "RipIndra", true },
+			{ "DoughKing", true },
+			{ "FullMoon", true },
+			{ "Darkbeard", true },
+			{ "SoulReaper", true },
+			{ "CakePrince", true },
+			{ "PirateRaid", true },
+		} },
+		{ "WebhookEnabled", false },
+		{ "WebhookUrl", "" },
+		{ "WebhookIntervalMinutes", 5 },
+	},
+}
+
+local ScriptConfigFile = "EclipseHub_ScriptConfigs.json"
+local savedScriptConfigs = {} -- [nomeDoScript] = valores guardados
+local liveScriptConfigs = {} -- [nomeDoScript] = tabela editada pela interface
+
+if isfile and isfile(ScriptConfigFile) then
+	local ok, content = pcall(readfile, ScriptConfigFile)
+	if ok and content then
+		local parsedOk, parsedData = pcall(function()
+			return HttpService:JSONDecode(content)
+		end)
+		if parsedOk and type(parsedData) == "table" then
+			savedScriptConfigs = parsedData
+		end
+	end
+end
+
+local function saveScriptConfigs()
+	if writefile then
+		pcall(function()
+			writefile(ScriptConfigFile, HttpService:JSONEncode(liveScriptConfigs))
+		end)
+	end
+end
+
+-- valores padrão a partir da lista ordenada
+local function specToDefaults(spec)
+	local t = {}
+	for _, item in ipairs(spec) do
+		local key, val = item[1], item[2]
+		if type(val) == "table" then
+			t[key] = specToDefaults(val)
+		else
+			t[key] = val
+		end
+	end
+	return t
+end
+
+-- copia de "source" para "target" só as chaves que já existem e com o mesmo tipo
+local function mergeInto(target, source)
+	for k, v in pairs(source) do
+		local cur = target[k]
+		if cur ~= nil then
+			if type(cur) == "table" and type(v) == "table" then
+				mergeInto(cur, v)
+			elseif type(cur) == type(v) then
+				target[k] = v
+			end
+		end
+	end
+end
+
+-- configuração atual de um script = padrão + o que o utilizador guardou
+local function getLiveConfig(scriptName)
+	local live = liveScriptConfigs[scriptName]
+	if not live then
+		live = specToDefaults(ScriptConfigSpecs[scriptName])
+		if type(savedScriptConfigs[scriptName]) == "table" then
+			mergeInto(live, savedScriptConfigs[scriptName])
+		end
+		liveScriptConfigs[scriptName] = live
+	end
+	return live
+end
+
+-- Chamado ao executar: faz o script usar a configuração do menu.
+-- O script costuma fazer "getgenv().Config = DefaultConfig"; trocamos essa linha, em memória,
+-- por uma que aplica os valores do menu por cima do DefaultConfig. O resto do script fica igual.
+local function applyScriptConfig(scriptName, source)
+	local cfg = getLiveConfig(scriptName)
+
+	getgenv().EclipseApplyConfig = function(default)
+		if type(default) == "table" then
+			mergeInto(default, cfg)
+			return default
+		end
+		return cfg
+	end
+
+	local patched, n = string.gsub(source, "getgenv%(%)%.Config%s*=%s*([%w_]+)", "getgenv().Config = getgenv().EclipseApplyConfig(%1)")
+	if n > 0 then
+		return patched
+	end
+
+	-- script sem essa linha (ex.: o script final direto): define a Config antes de correr
+	getgenv().Config = cfg
+	return source
+end
+
+-- Interface: secção (recolhível) por baixo do cartão do script
+local function buildScriptConfigUI(Tab, scriptName)
+	local spec = ScriptConfigSpecs[scriptName]
+	local live = getLiveConfig(scriptName)
+	local controls = {} -- para o botão "Repor valores padrão"
+	local ready = false
+	task.delay(0.8, function()
+		ready = true
+	end)
+
+	local function addControls(section, items, tbl)
+		for _, item in ipairs(items) do
+			local key, default = item[1], item[2]
+
+			if type(default) == "table" then
+				-- grupo (ex.: "Buy Haki") = secção própria
+				local sub = Tab:Section({ Title = key })
+				addControls(sub, default, tbl[key])
+			elseif type(default) == "boolean" then
+				local el = section:Toggle({
+					Title = key,
+					Value = tbl[key],
+					Callback = function(state)
+						if not ready then
+							return
+						end
+						tbl[key] = state and true or false
+						saveScriptConfigs()
+					end,
+				})
+				table.insert(controls, { el = el, tbl = tbl, key = key, default = default })
+			elseif item.options then
+				local el = section:Dropdown({
+					Title = key,
+					Values = item.options,
+					Value = tbl[key],
+					Callback = function(option)
+						if not ready then
+							return
+						end
+						tbl[key] = option
+						saveScriptConfigs()
+					end,
+				})
+				table.insert(controls, { el = el, tbl = tbl, key = key, default = default })
+			else
+				local isNumber = type(default) == "number"
+				local el = section:Input({
+					Title = key,
+					Desc = isNumber and "Número." or "Texto (cola aqui, por exemplo, o URL).",
+					Value = tostring(tbl[key]),
+					Placeholder = isNumber and tostring(default) or "...",
+					Callback = function(text)
+						if not ready then
+							return
+						end
+						if isNumber then
+							local n = tonumber(text)
+							if not n then
+								notify("Valor inválido", key .. " tem de ser um número.")
+								return
+							end
+							tbl[key] = n
+						else
+							tbl[key] = tostring(text)
+						end
+						saveScriptConfigs()
+					end,
+				})
+				table.insert(controls, { el = el, tbl = tbl, key = key, default = default })
+			end
+		end
+	end
+
+	local main = Tab:Section({ Title = "Configuração · " .. scriptName })
+	main:Paragraph({
+		Title = "Opções do script",
+		Desc = "Estes valores são usados quando carregas em Executar (ou no Auto Execute). Ficam guardados.",
+	})
+	addControls(main, spec, live)
+
+	main:Button({
+		Title = "Repor valores padrão",
+		Desc = "Volta a todos os valores originais do script.",
+		Icon = "rotate-ccw",
+		Callback = function()
+			for _, c in ipairs(controls) do
+				c.tbl[c.key] = c.default
+				pcall(function()
+					c.el:Set(c.default)
+				end)
+			end
+			saveScriptConfigs()
+			notify("Configuração", "Valores padrão repostos.")
+		end,
+	})
+end
+
+-- ==========================================
 -- 4. SISTEMA DE EXECUÇÃO DE SCRIPTS
 -- ==========================================
 local LoadedScripts: { [string]: thread } = {}
@@ -619,7 +853,12 @@ local function executeScript(scriptName: string, url: string): (boolean, string?
 		FetchedCache[scriptName] = result
 	end
 
-	local chunk, compileErr = loadstring(FetchedCache[scriptName], "=" .. scriptName)
+	local source = FetchedCache[scriptName]
+	if ScriptConfigSpecs[scriptName] then
+		source = applyScriptConfig(scriptName, source)
+	end
+
+	local chunk, compileErr = loadstring(source, "=" .. scriptName)
 	if not chunk then
 		return false, "Compile: " .. tostring(compileErr)
 	end
@@ -1689,6 +1928,11 @@ for _, gameName in ipairs(Games) do
 					},
 				},
 			})
+
+			-- scripts com configuração (ex.: Eclipse Hub Kaitun): opções por baixo do cartão
+			if ScriptConfigSpecs[scriptInfo.name] then
+				buildScriptConfigUI(Tab, scriptInfo.name)
+			end
 		end
 	else
 		Tab:Paragraph({ Title = "Nenhum script", Desc = "Os scripts para " .. gameName .. " serão injetados aqui." })
