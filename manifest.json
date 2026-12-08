@@ -1,29 +1,68 @@
-local GameScripts = {
-	["99 Nights in the Forest"] = {
-		{ name = "Cookie Hub", url = "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/99%20Nights%20in%20the%20Forest/Cookie%20Hub" },
-		{ name = "Voidware", url = "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/99%20Nights%20in%20the%20Forest/Voidware" },
-	},
-	["Blox Strike"] = {
-		{ name = "Airflow", url = "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/BloxStrike/Airflow" },
-		{ name = "Cybrion", url = "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/BloxStrike/Cybrion" },
-		{ name = "Shitaro", url = "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/BloxStrike/Shitaro" },
-		{ name = "Seeto.SolutionZ", url = "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/BloxStrike/Seeto.SolutionZ" },
-		{ name = "Stan.lol", url = "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/BloxStrike/Stan.lol" },
-	},
-	["Dead Rails"] = {
-		{ name = "Nauru Hub", url = "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/Dead%20Rails/Nauru%20Hub" },
-		{ name = "Dara Hub", url = "https://darahub.pages.dev/api/script/Darahub-DeadRail/Game.lua" },
-	},
-	["Sniper Arena"] = {
-		{ name = "Mario Hub", url = "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/Sniper%20Arena/Mario%20Hub" },
-	},
-	["Murder Mystery 2"] = {
-		{ name = "Noir Hub", url = "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/Murder%20Mystery%202/Noir%20Hub" },
-	},
-	["Blade Ball"] = {
-		{ name = "Sydra", url = "https://sydra.xyz/Loader.lua" },
-	},
-	["Blox Fruits"] = {
-		{ name = "Eclipse Hub Kaitun", url = "https://raw.githubusercontent.com/StarFutXZ/Eclipse_Hub/refs/heads/main/Script/Bloxfruits/Eclipse_Hub_Kaitun" },
-	},
+{
+  "99 Nights in the Forest": [
+    {
+      "name": "Cookie Hub",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/99%20Nights%20in%20the%20Forest/Cookie%20Hub"
+    },
+    {
+      "name": "Voidware",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/99%20Nights%20in%20the%20Forest/Voidware"
+    }
+  ],
+  "Blox Strike": [
+    {
+      "name": "Airflow",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/BloxStrike/Airflow"
+    },
+    {
+      "name": "Cybrion",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/BloxStrike/Cybrion"
+    },
+    {
+      "name": "Shitaro",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/BloxStrike/Shitaro"
+    },
+    {
+      "name": "Seeto.SolutionZ",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/BloxStrike/Seeto.SolutionZ"
+    },
+    {
+      "name": "Stan.lol",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/BloxStrike/Stan.lol"
+    }
+  ],
+  "Dead Rails": [
+    {
+      "name": "Nauru Hub",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/Dead%20Rails/Nauru%20Hub"
+    },
+    {
+      "name": "Dara Hub",
+      "url": "https://darahub.pages.dev/api/script/Darahub-DeadRail/Game.lua"
+    }
+  ],
+  "Sniper Arena": [
+    {
+      "name": "Mario Hub",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/Sniper%20Arena/Mario%20Hub"
+    }
+  ],
+  "Murder Mystery 2": [
+    {
+      "name": "Noir Hub",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Loader-Main/refs/heads/main/Script/Murder%20Mystery%202/Noir%20Hub"
+    }
+  ],
+  "Blade Ball": [
+    {
+      "name": "Sydra",
+      "url": "https://sydra.xyz/Loader.lua"
+    }
+  ],
+  "Blox Fruits": [
+    {
+      "name": "Eclipse Hub Kaitun",
+      "url": "https://raw.githubusercontent.com/StarFutXZ/Eclipse_Hub/refs/heads/main/Script/Bloxfruits/Eclipse_Hub_Kaitun"
+    }
+  ]
 }
