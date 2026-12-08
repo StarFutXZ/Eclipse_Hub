@@ -1,5 +1,5 @@
 --!strict
--- [[ Eclipse Hub — Sem Key + Auto Execute + Favorites + Keybind + Injected Sidebar Search ]]
+-- [[ Eclipse Hub — Local Scripts + Auto Execute + Favorites + Keybind + Injected Sidebar Search ]]
 
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
@@ -11,12 +11,11 @@ local player = game.Players.LocalPlayer
 -- Barrinha de tempo no fundo. Máximo de 3 no ecrã. Toca numa notificação para a fechar.
 -- ==========================================
 local TweenSvc = game:GetService("TweenService")
-local NOTIF_W = 200 -- largura FIXA de todas as notificações (pixels); altura ajusta-se ao texto
-local NOTIF_MARGIN = 8 -- distância à borda direita/superior
-local NOTIF_TIME = 3.5 -- segundos no ecrã
-local NOTIF_MAX = 3 -- máximo de notificações ao mesmo tempo
+local NOTIF_W = 200
+local NOTIF_MARGIN = 8
+local NOTIF_TIME = 3.5
+local NOTIF_MAX = 3
 
--- WindUI é carregado já aqui só para ir buscar os ícones (a janela usa a mesma instância)
 local WindUILib: any = nil
 do
 	local okLib, lib = pcall(function()
@@ -31,7 +30,6 @@ local notifHolder: Frame? = nil
 local notifCounter = 0
 local activeNotifs: { Frame } = {}
 
--- tipo -> ícones Lucide (tenta por ordem) + símbolo de reserva + cor
 local NOTIF_KINDS = {
 	default = { icons = { "moon" }, draw = "moon", glyph = "•", color = Color3.fromRGB(225, 225, 240) },
 	star = { icons = { "star" }, glyph = "★", color = Color3.fromRGB(255, 200, 40) },
@@ -43,7 +41,6 @@ local NOTIF_KINDS = {
 	},
 }
 
--- Põe um ícone Lucide do WindUI num ImageLabel. Devolve true se funcionou.
 local function applyLucide(img: ImageLabel, names: { string }): boolean
 	if not WindUILib then
 		return false
@@ -92,7 +89,7 @@ local function getNotifHolder(): Frame
 	end
 
 	local gui = Instance.new("ScreenGui")
-	gui.Name = "NotifHost" -- sem "Eclipse"/"WindUI" no nome, para não confundir com o loader
+	gui.Name = "NotifHost"
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.DisplayOrder = 1000
@@ -152,16 +149,14 @@ local function buildNotif(title, text, icon)
 	end
 	local accent = kind.color
 
-	-- medidas (tudo em pixels fixos, para todas as notificações terem o mesmo tamanho)
 	local PAD_L, PAD_R, PAD_V = 8, 12, 8
 	local BADGE, GAP = 26, 9
 	local rowW = NOTIF_W - PAD_L - PAD_R
 	local textW = rowW - BADGE - GAP
 
 	local cardBg = Color3.fromRGB(26, 26, 30)
-	local badgeBg = cardBg:Lerp(accent, 0.14) -- tinta suave, opaca (serve também de "recorte" da lua)
+	local badgeBg = cardBg:Lerp(accent, 0.14)
 
-	-- no máximo 3: a mais antiga sai para dar lugar à nova
 	while #activeNotifs >= NOTIF_MAX do
 		local oldest = activeNotifs[1]
 		local oldCard = oldest:FindFirstChild("Card")
@@ -218,7 +213,6 @@ local function buildNotif(title, text, icon)
 	cardList.SortOrder = Enum.SortOrder.LayoutOrder
 	cardList.Parent = card
 
-	-- linha: selo do ícone + texto
 	local row = Instance.new("Frame")
 	row.Name = "Row"
 	row.BackgroundTransparency = 1
@@ -235,7 +229,6 @@ local function buildNotif(title, text, icon)
 	rowList.SortOrder = Enum.SortOrder.LayoutOrder
 	rowList.Parent = row
 
-	-- selo arredondado com contorno na cor do tipo
 	local badge = Instance.new("Frame")
 	badge.Name = "Badge"
 	badge.Size = UDim2.fromOffset(BADGE, BADGE)
@@ -254,7 +247,6 @@ local function buildNotif(title, text, icon)
 	badgeStroke.Thickness = 1
 	badgeStroke.Parent = badge
 
-	-- ícone Lucide do WindUI (se existir)
 	local okIcon = pcall(function()
 		local iconImg = Instance.new("ImageLabel")
 		iconImg.Name = "Icon"
@@ -273,7 +265,6 @@ local function buildNotif(title, text, icon)
 	if not okIcon then
 		pcall(function()
 			if kind.draw == "moon" then
-				-- lua crescente desenhada com 2 círculos (igual ao logo do loader)
 				local body = Instance.new("Frame")
 				body.Name = "MoonBody"
 				body.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -311,7 +302,6 @@ local function buildNotif(title, text, icon)
 		end)
 	end
 
-	-- coluna de texto (largura fixa)
 	local col = Instance.new("Frame")
 	col.Name = "Text"
 	col.BackgroundTransparency = 1
@@ -365,7 +355,6 @@ local function buildNotif(title, text, icon)
 		end
 	end)
 
-	-- barrinha de tempo no fundo (protegida: é só um extra)
 	pcall(function()
 		local spacer = Instance.new("Frame")
 		spacer.BackgroundTransparency = 1
@@ -403,31 +392,27 @@ local function notify(title, text, icon)
 	local ok, err = pcall(buildNotif, title, text, icon)
 	if not ok then
 		warn("[Eclipse Notif] erro a criar notificação: " .. tostring(err))
-		-- Plano B: notificação padrão do Roblox
 		pcall(function()
 			game.StarterGui:SetCore("SendNotification", { Title = title, Text = text, Duration = 5 })
 		end)
 	end
 end
 
-notify("Eclipse", "A carregar...")
-
 -- ==========================================
--- 2. LISTA DE SCRIPTS (agora local, sem key)
--- Formato:
---   ["Nome do Jogo"] = {
---       { name = "Nome do Script", url = "https://link-do-script" },
---   }
--- Podes adicionar quantos jogos e scripts quiseres.
+-- 1. LISTA DE SCRIPTS (local, sem servidor nem key)
+-- Edita aqui os teus scripts. Formato:
+--   ["Nome do Jogo"] = { { name = "Nome do Script", url = "https://..." }, ... }
 -- ==========================================
 local GameScripts = {
 	["Blox Fruits"] = {
-		{ name = "Eclipse Hub Kaitun", url = "COLE_AQUI_O_URL_DO_SCRIPT" },
+		{ name = "Eclipse Hub Kaitun", url = "SUBSTITUI_PELO_URL_RAW_DO_TEU_SCRIPT" },
 	},
 }
 
+notify("Eclipse", "A carregar...")
+
 -- ==========================================
--- 3. WINDUI LOADER
+-- 2. WINDUI LOADER
 -- ==========================================
 local WindUI = WindUILib or loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 if not WindUI then
@@ -472,7 +457,6 @@ local Window = WindUI:CreateWindow({
 	},
 })
 
--- Botão de abrir o loader: contorno branco/cinza suave (em vez do degradê azul/rosa)
 local OPEN_BTN_COLOR = ColorSequence.new({
 	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
 	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(165, 165, 178)),
@@ -532,8 +516,8 @@ local ScriptConfigSpecs = {
 }
 
 local ScriptConfigFile = "EclipseHub_ScriptConfigs.json"
-local savedScriptConfigs = {} -- [nomeDoScript] = valores guardados
-local liveScriptConfigs = {} -- [nomeDoScript] = tabela editada pela interface
+local savedScriptConfigs = {}
+local liveScriptConfigs = {}
 
 if isfile and isfile(ScriptConfigFile) then
 	local ok, content = pcall(readfile, ScriptConfigFile)
@@ -557,7 +541,6 @@ local function saveScriptConfigs()
 		return
 	end
 
-	-- junta o que já estava guardado (de outros scripts) com o que foi editado agora
 	local out = {}
 	for k, v in pairs(savedScriptConfigs) do
 		out[k] = v
@@ -574,7 +557,6 @@ local function saveScriptConfigs()
 	end
 end
 
--- valores padrão a partir da lista ordenada
 local function specToDefaults(spec)
 	local t = {}
 	for _, item in ipairs(spec) do
@@ -588,7 +570,6 @@ local function specToDefaults(spec)
 	return t
 end
 
--- copia de "source" para "target" só as chaves que já existem e com o mesmo tipo
 local function mergeInto(target, source)
 	for k, v in pairs(source) do
 		local cur = target[k]
@@ -602,7 +583,6 @@ local function mergeInto(target, source)
 	end
 end
 
--- configuração atual de um script = padrão + o que o utilizador guardou
 local function getLiveConfig(scriptName)
 	local live = liveScriptConfigs[scriptName]
 	if not live then
@@ -615,9 +595,6 @@ local function getLiveConfig(scriptName)
 	return live
 end
 
--- Chamado ao executar: faz o script usar a configuração do menu.
--- O script costuma fazer "getgenv().Config = DefaultConfig"; trocamos essa linha, em memória,
--- por uma que aplica os valores do menu por cima do DefaultConfig. O resto do script fica igual.
 local function applyScriptConfig(scriptName, source)
 	local cfg = getLiveConfig(scriptName)
 
@@ -634,12 +611,10 @@ local function applyScriptConfig(scriptName, source)
 		return patched
 	end
 
-	-- script sem essa linha (ex.: o script final direto): define a Config antes de correr
 	getgenv().Config = cfg
 	return source
 end
 
--- Copia (em profundidade) os valores de "src" para "dst"
 local function assignDeep(dst, src)
 	for k, v in pairs(src) do
 		if type(v) == "table" and type(dst[k]) == "table" then
@@ -650,7 +625,6 @@ local function assignDeep(dst, src)
 	end
 end
 
--- Lápis do cartão: ícone Lucide do WindUI, ou um lápis desenhado se não houver ícone
 local function makePencilButton(): TextButton
 	local GRAY = Color3.fromRGB(150, 150, 160)
 	local btn = Instance.new("TextButton")
@@ -661,7 +635,7 @@ local function makePencilButton(): TextButton
 	btn.AutoButtonColor = false
 	btn.AnchorPoint = Vector2.new(0.5, 0.5)
 
-	local tint = {} -- objetos que mudam de cor ao passar o rato
+	local tint = {}
 
 	local okIcon = pcall(function()
 		local img = Instance.new("ImageLabel")
@@ -680,7 +654,6 @@ local function makePencilButton(): TextButton
 	end)
 
 	if not okIcon then
-		-- lápis desenhado: corpo + ponta, rodados 45°
 		local body = Instance.new("Frame")
 		body.AnchorPoint = Vector2.new(0.5, 0.5)
 		body.Position = UDim2.fromScale(0.56, 0.44)
@@ -721,7 +694,6 @@ local function makePencilButton(): TextButton
 	return btn
 end
 
--- Editor da configuração: janela por cima do menu (abre ao clicar no lápis do cartão)
 local function openScriptConfigEditor(scriptName, card)
 	local spec = ScriptConfigSpecs[scriptName]
 	if not spec or not card then
@@ -733,8 +705,6 @@ local function openScriptConfigEditor(scriptName, card)
 	if not screenGui then
 		return
 	end
-	-- o editor fica dentro da JANELA do WindUI (acompanha-a quando a arrastas e herda a escala).
-	-- A janela = o ancestral mais alto do cartão que NÃO ocupa quase o ecrã todo.
 	local screenW = screenGui.AbsoluteSize.X
 	local win: Instance? = nil
 	local node: Instance? = card.Parent
@@ -761,13 +731,12 @@ local function openScriptConfigEditor(scriptName, card)
 	overlay.Text = ""
 	overlay.AutoButtonColor = false
 	overlay.BackgroundColor3 = Color3.new(0, 0, 0)
-	overlay.BackgroundTransparency = 1 -- invisível: só serve para fechar ao tocar fora do painel
+	overlay.BackgroundTransparency = 1
 	overlay.BorderSizePixel = 0
 	overlay.Size = UDim2.fromScale(1, 1)
 	overlay.ZIndex = Z
 	overlay.Parent = host
 
-	-- caixas de texto: valores ainda por gravar (garante que nada se perde ao fechar)
 	local commits = {}
 	local saveToken = 0
 	local function saveSoon()
@@ -793,11 +762,11 @@ local function openScriptConfigEditor(scriptName, card)
 
 	local panel = Instance.new("Frame")
 	panel.Name = "Panel"
-	panel.Active = true -- apanha os cliques (não fecha ao clicar dentro)
+	panel.Active = true
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(400, 340) -- tamanho do editor (largura, altura) — muda aqui
-	panel.Visible = false -- aparece já posicionado (logo abaixo)
+	panel.Size = UDim2.fromOffset(400, 340)
+	panel.Visible = false
 	panel.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
 	panel.BackgroundTransparency = 0.02
 	panel.BorderSizePixel = 0
@@ -811,14 +780,12 @@ local function openScriptConfigEditor(scriptName, card)
 	pStroke.Transparency = 0.9
 	pStroke.Parent = panel
 
-	-- posiciona o painel ao centro da área de conteúdo do menu e limita-o para caber lá dentro
 	task.spawn(function()
 		game:GetService("RunService").RenderStepped:Wait()
 		if not overlay.Parent then
 			return
 		end
 
-		-- escala (UIScale) acumulada entre o ecrã e o editor: converte pixéis em unidades da interface
 		local k = 1
 		local n: Instance? = overlay
 		while n and n ~= game do
@@ -845,7 +812,6 @@ local function openScriptConfigEditor(scriptName, card)
 		panel.Visible = true
 	end)
 
-	-- cabeçalho
 	local title = Instance.new("TextLabel")
 	title.BackgroundTransparency = 1
 	title.Position = UDim2.new(0, 16, 0, 0)
@@ -872,7 +838,6 @@ local function openScriptConfigEditor(scriptName, card)
 	closeBtn.Parent = panel
 	closeBtn.Activated:Connect(close)
 
-	-- corpo com scroll
 	local body = Instance.new("ScrollingFrame")
 	body.BackgroundTransparency = 1
 	body.BorderSizePixel = 0
@@ -894,7 +859,6 @@ local function openScriptConfigEditor(scriptName, card)
 	bodyPad.PaddingBottom = UDim.new(0, 8)
 	bodyPad.Parent = body
 
-	-- rodapé
 	local function footerButton(text, primary, anchorX)
 		local b = Instance.new("TextButton")
 		b.AutoButtonColor = false
@@ -923,7 +887,7 @@ local function openScriptConfigEditor(scriptName, card)
 	end)
 	local resetBtn = footerButton("Repor padrão", false, 0)
 
-	local render -- definido abaixo
+	local render
 
 	resetBtn.Activated:Connect(function()
 		assignDeep(live, specToDefaults(spec))
@@ -932,7 +896,6 @@ local function openScriptConfigEditor(scriptName, card)
 		notify("Configuração", "Valores padrão repostos.")
 	end)
 
-	-- linhas
 	local order = 0
 	local function makeRow(labelText)
 		order += 1
@@ -1080,7 +1043,6 @@ local function openScriptConfigEditor(scriptName, card)
 				bp.PaddingRight = UDim.new(0, 8)
 				bp.Parent = box
 
-				-- passa o texto da caixa para a configuração (devolve false se o número for inválido)
 				local function commit(): boolean
 					if isNumber then
 						local n = tonumber(box.Text)
@@ -1127,7 +1089,7 @@ local function openScriptConfigEditor(scriptName, card)
 end
 
 -- ==========================================
--- 4. SISTEMA DE EXECUÇÃO DE SCRIPTS
+-- 3. SISTEMA DE EXECUÇÃO DE SCRIPTS
 -- ==========================================
 local LoadedScripts: { [string]: thread } = {}
 local FetchedCache: { [string]: string } = {}
@@ -1172,7 +1134,7 @@ local function executeScript(scriptName: string, url: string): (boolean, string?
 end
 
 -- ==========================================
--- 5. LOG (console apenas)
+-- 4. LOG (console apenas)
 -- ==========================================
 local function log(msg: string)
 	print(("[Eclipse %s] %s"):format(os.date("%H:%M:%S"), msg))
@@ -1205,15 +1167,12 @@ local function saveSettings()
 	end
 end
 
--- o valor definido no código (se existir) tem prioridade, tal como o AutoExecute
 if getgenv().CloseOnExecute ~= nil then
 	settingsData.closeOnExecute = getgenv().CloseOnExecute and true or false
 end
 
--- definido na secção 8 (precisa do Window já criado)
 local closeLoaderFn: () -> () = function() end
 
--- chamar depois de um script executar com sucesso
 local function afterExecuteSuccess()
 	if settingsData.closeOnExecute then
 		task.delay(0.15, function()
@@ -1223,9 +1182,7 @@ local function afterExecuteSuccess()
 end
 
 -- ==========================================
--- 6. SISTEMA DE FAVORITOS (1ª ABA)
---    Favoritar: estrela ★ no canto superior direito de cada script, na aba do jogo.
---    Gerir: aba Favoritos (botões Executar / Remover).
+-- 5. SISTEMA DE FAVORITOS (1ª ABA)
 -- ==========================================
 local FavsFile = "EclipseHub_Favs.json"
 local favoritesData = {}
@@ -1260,12 +1217,11 @@ FavTab:Paragraph({
 	Desc = "Na aba de um jogo, clica na estrela ★ no canto superior direito do script. Fica amarela e o script aparece aqui.",
 })
 
-local FavStarRefresh = {} -- fKey -> função que repinta a estrela desse script (ver secção 9B)
-local favElements = {} -- cartões da lista de favoritos (sempre visíveis, sem secção recolhível)
+local FavStarRefresh = {}
+local favElements = {}
 local refreshFavoritesUI: () -> () = function() end
-local compactButtonsFn: () -> () = function() end -- botões compactos no PC (definido na secção 8)
+local compactButtonsFn: () -> () = function() end
 
--- Idempotente: define o estado pedido; se já for esse, não faz nada.
 local function setFavorite(gameName, scriptName, url, state)
 	local fKey = getFavKey(gameName, scriptName)
 	local isFav = favoritesData[fKey] ~= nil
@@ -1357,7 +1313,7 @@ end
 refreshFavoritesUI()
 
 -- ==========================================
--- 7. CONFIGURAÇÕES + AUTO EXECUTE (2ª ABA)
+-- 6. CONFIGURAÇÕES + AUTO EXECUTE (2ª ABA)
 -- ==========================================
 local AutoExecFile = "EclipseHub_AutoExec.json"
 local autoExecData = { enabled = false, game = "None", script = "None", url = "None", placeId = 0 }
@@ -1391,14 +1347,13 @@ local autoStatus = AutoExecSection:Paragraph({
 })
 
 local autoToggle = nil
-local autoReady = false -- ignora callbacks automáticos durante a criação da UI
+local autoReady = false
 task.delay(0.5, function()
 	autoReady = true
 end)
 
--- marca (no cartão de cada script) qual é o do Auto Execute; é definido na secção 9
 local refreshAutoMarks: () -> () = function() end
-local refreshAutoIconsFn: () -> () = function() end -- só atualiza os ícones (definido na secção 9)
+local refreshAutoIconsFn: () -> () = function() end
 
 local function refreshAutoStatus()
 	local hasScript = autoExecData.script ~= "None"
@@ -1433,7 +1388,6 @@ local function clearAutoExec()
 	setToggleVisual(false)
 end
 
--- escolhe o script do Auto Execute (o jogo é o PlaceId onde estás agora)
 local function selectAutoExec(gameName: string, scriptName: string, url: string)
 	autoExecData.enabled = true
 	autoExecData.game = gameName
@@ -1484,7 +1438,6 @@ AutoExecSection:Button({
 
 refreshAutoStatus()
 
--- Execução: o que acontece quando executas um script
 local ExecSection = SettingsTab:Section({ Title = "Execução" })
 local settingsReady = false
 task.delay(0.5, function()
@@ -1505,7 +1458,7 @@ ExecSection:Toggle({
 })
 
 -- ==========================================
--- 8. SISTEMA DE KEYBIND (dentro de Configurações)
+-- 7. SISTEMA DE KEYBIND (dentro de Configurações)
 -- ==========================================
 local KeybindFile = "EclipseHub_Keybind.json"
 local currentToggleKey: Enum.KeyCode = Enum.KeyCode.Insert
@@ -1650,7 +1603,6 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 		return
 	end
 
-	-- Não alterna o menu enquanto estiveres a escrever numa caixa de texto (ex.: pesquisa)
 	if input.KeyCode == currentToggleKey and not UserInputService:GetFocusedTextBox() then
 		toggleLoader()
 	end
@@ -1670,8 +1622,6 @@ task.spawn(function()
 	end
 end)
 
--- Cartão do utilizador (em baixo na sidebar): linha de cima = nome de exibição,
--- linha de baixo = @username. Garante o "@" na linha de baixo.
 task.spawn(function()
 	local wanted = "@" .. player.Name
 	for _, delaySec in ipairs({ 0.6, 1.5, 3 }) do
@@ -1692,7 +1642,6 @@ task.spawn(function()
 			if alreadyOk then
 				return
 			end
-			-- a linha de baixo é a que está mais abaixo no ecrã
 			local lowest: TextLabel? = nil
 			for _, l in ipairs(candidates) do
 				if not lowest or l.AbsolutePosition.Y > lowest.AbsolutePosition.Y then
@@ -1707,9 +1656,6 @@ task.spawn(function()
 	end
 end)
 
--- Barra de título: fica só  -  e  X  (remove o □ de ecrã inteiro).
--- Seguro: só esconde o □ se houver exatamente 3 botões visíveis e, no fim,
--- confirma que ficaram 2; se não ficarem, desfaz tudo e mostra os botões todos.
 task.spawn(function()
 	task.wait(0.9)
 	local gui = getLoaderGui()
@@ -1734,7 +1680,6 @@ task.spawn(function()
 	local maxSide = screen.X * 0.06
 	local rowTol = screen.Y * 0.05
 
-	-- visível de verdade = o próprio e todos os pais visíveis
 	local function shown(o: Instance): boolean
 		local n: Instance? = o
 		while n and n ~= gui do
@@ -1758,7 +1703,6 @@ task.spawn(function()
 		return false
 	end
 
-	-- botões pequenos e quadrados na linha do título, à direita dele
 	local function collect(includeHidden: boolean)
 		local found = {}
 		for _, d in ipairs(gui:GetDescendants()) do
@@ -1780,7 +1724,6 @@ task.spawn(function()
 				end
 			end
 		end
-		-- só os mais "de fora" (ignora ícones dentro de outros botões)
 		local outer = {}
 		for _, d in ipairs(found) do
 			local nested = false
@@ -1805,20 +1748,18 @@ task.spawn(function()
 	print("[Eclipse] botões visíveis na barra de título: " .. #before)
 
 	if #before == 3 then
-		local fullscreenBtn = before[2] -- o do meio: □
-		local minimizeBtn = before[1] -- o da esquerda: -
+		local fullscreenBtn = before[2]
+		local minimizeBtn = before[1]
 		local fullscreenPos = fullscreenBtn.Position
 		fullscreenBtn.Visible = false
 		table.insert(hiddenByUs, fullscreenBtn)
 
-		-- se a barra não usar layout automático, o "-" ocupa o lugar do □
 		local parent = minimizeBtn.Parent
 		if parent and parent == fullscreenBtn.Parent and not parent:FindFirstChildOfClass("UIListLayout") then
 			minimizeBtn.Position = fullscreenPos
 		end
 	end
 
-	-- verificação final: têm de ficar pelo menos 2 botões (- e X)
 	task.wait(0.4)
 	local after = collect(false)
 	if #after < 2 then
@@ -1832,7 +1773,6 @@ task.spawn(function()
 	end
 end)
 
--- Reserva: se o EditOpenButton não existir nesta versão, repinta o degradê colorido do contorno
 task.spawn(function()
 	for _, delaySec in ipairs({ 1, 2.5, 5 }) do
 		task.wait(delaySec)
@@ -1857,9 +1797,6 @@ task.spawn(function()
 	end
 end)
 
--- Botões dos cartões mais pequenos e lado a lado.
--- PC: [Auto Execute 25%] [Executar 75%]   |   Favoritos: [Remover 25%] [Executar 75%]
--- Telemóvel: igual, mas o botão da esquerda (20%) mostra só o ícone, sem texto.
 local function compactButtons()
 	local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	local gui = getLoaderGui()
@@ -1867,9 +1804,7 @@ local function compactButtons()
 		return
 	end
 
-	local BTN_H = 28 -- altura dos botões (pixels) — muda aqui
-	-- largura do botão da esquerda (Auto Execute / Remover); o Executar fica com o resto
-	-- PC: 25% com texto  |  telemóvel: 20% só com o ícone
+	local BTN_H = 28
 	local SIDE_PCT = isMobile and 0.2 or 0.25
 	local GAP = 6
 
@@ -1916,7 +1851,6 @@ local function compactButtons()
 	end
 
 	for _, e in ipairs(runLabels) do
-		-- o par certo é o que partilha o contentor mais "fundo" (o mesmo cartão)
 		local bestCa: Instance? = nil
 		local bestO: TextLabel? = nil
 		local bestDepth = -1
@@ -1941,17 +1875,15 @@ local function compactButtons()
 			end
 			local lay = bestCa:FindFirstChildOfClass("UIListLayout")
 
-			-- só mexe se o contentor tiver exatamente estes 2 botões (não estraga o resto do cartão)
 			if b1 and b2 and b1 ~= b2 and count == 2 and lay then
 				lay.FillDirection = Enum.FillDirection.Horizontal
 				lay.SortOrder = Enum.SortOrder.LayoutOrder
 				lay.Padding = UDim.new(0, GAP)
 
-				-- esquerda: Auto Execute / Remover (25%)   |   direita: Executar (75%)
 				b2.LayoutOrder = 1
 				b1.LayoutOrder = 2
 				if bestO.Text == "Auto Execute" then
-					b2:SetAttribute("EclipseAutoBtn", true) -- para achar o ícone do raio mesmo com o texto escondido
+					b2:SetAttribute("EclipseAutoBtn", true)
 				end
 				b2.AutomaticSize = Enum.AutomaticSize.None
 				b1.AutomaticSize = Enum.AutomaticSize.None
@@ -1960,10 +1892,8 @@ local function compactButtons()
 
 				local sideLabel = bestO :: TextLabel
 				if isMobile then
-					-- telemóvel: só o ícone (sem texto)
 					sideLabel.Visible = false
 				elseif sideLabel.Text == "Auto Execute" then
-					-- PC: se "Auto Execute" não couber nos 25%, encurta para "Auto"
 					task.spawn(function()
 						task.wait(0.2)
 						if sideLabel.Parent and sideLabel.TextBounds.X > b2.AbsoluteSize.X - 46 then
@@ -1988,7 +1918,6 @@ task.spawn(function()
 		pcall(compactButtons)
 		pcall(refreshAutoMarks)
 	end
-	-- verificação leve: aplica o ícone também nas abas que só ficaram visíveis depois
 	while getLoaderGui() do
 		task.wait(1.5)
 		pcall(refreshAutoIconsFn)
@@ -2001,13 +1930,9 @@ end)
 Window:Divider()
 
 -- ==========================================
--- 9. ABAS DOS JOGOS
---    Cada script é um cartão (Paragraph) com título, nome do jogo e botão Executar,
---    igual ao da aba Favoritos (sem o botão Remover).
+-- 8. ABAS DOS JOGOS
 -- ==========================================
 local GameTabs = {}
-
--- cartões dos scripts (para mostrar "Auto Execute ativo" e o estado "rodando")
 local ScriptCards = {}
 
 local function cardDesc(entry): string
@@ -2021,20 +1946,14 @@ local function cardDesc(entry): string
 	return table.concat(parts, "  ·  ")
 end
 
--- Ícone do raio do botão "Auto Execute": ligado = branco, mais forte e "preenchido"; desligado = como estava.
--- (os ícones do WindUI são só contorno, por isso o preenchimento é feito sobrepondo cópias do ícone)
-local CardInstances = {} -- fKey -> cartão (GuiObject), preenchido na secção 9B
+local CardInstances = {}
 local AutoIconCache = {}
 
--- Procura o ícone do botão: a imagem pequena que está na MESMA linha do texto "Auto Execute"/"Auto"
--- e mais perto dele (assim não confunde com o ícone do botão Executar).
 local function findAutoIcon(card: Instance): (ImageLabel?, TextLabel?)
-	-- tamanho máximo do ícone: no telemóvel a interface vem ampliada, por isso o limite acompanha o ecrã
 	local screenGui = card:FindFirstAncestorOfClass("ScreenGui")
 	local screenW = screenGui and screenGui.AbsoluteSize.X or 1000
 	local maxIcon = math.max(40, screenW * 0.04)
 
-	-- 1) botão marcado pelo layout compacto (funciona mesmo com o texto escondido no telemóvel)
 	for _, d in ipairs(card:GetDescendants()) do
 		if d:GetAttribute("EclipseAutoBtn") then
 			for _, c in ipairs(d:GetDescendants()) do
@@ -2048,7 +1967,6 @@ local function findAutoIcon(card: Instance): (ImageLabel?, TextLabel?)
 		end
 	end
 
-	-- 2) senão: pela posição, junto ao texto "Auto Execute"/"Auto"
 	local label: TextLabel? = nil
 	for _, d in ipairs(card:GetDescendants()) do
 		if d:IsA("TextLabel") and (d.Text == "Auto Execute" or d.Text == "Auto") then
@@ -2100,11 +2018,10 @@ local function applyAutoIcon(key: string, active: boolean)
 
 	if icon then
 		if icon:GetAttribute("EclipseActive") == active then
-			return -- já está no estado certo
+			return
 		end
 		icon:SetAttribute("EclipseActive", active)
 
-		-- guarda o aspeto "desligado" original (1ª vez)
 		if icon:GetAttribute("EclipseOffColor") == nil then
 			icon:SetAttribute("EclipseOffColor", icon.ImageColor3)
 			icon:SetAttribute("EclipseOffTransp", icon.ImageTransparency)
@@ -2130,7 +2047,6 @@ local function applyAutoIcon(key: string, active: boolean)
 		if size < 8 then
 			size = 18
 		end
-		-- 4 anéis x 16 direções: cobre também o centro dos dois "triângulos" do raio (que ficavam vazios)
 		for _, ring in ipairs({ 0.04, 0.08, 0.115, 0.14 }) do
 			local r = size * ring
 			for i = 0, 15 do
@@ -2149,7 +2065,6 @@ local function applyAutoIcon(key: string, active: boolean)
 			end
 		end
 	elseif label then
-		-- reserva: se não achar o ícone, pelo menos o texto fica branco quando ligado
 		if label:GetAttribute("EclipseOffColor") == nil then
 			label:SetAttribute("EclipseOffColor", label.TextColor3)
 		end
@@ -2233,17 +2148,10 @@ for _, gameName in ipairs(Games) do
 end
 
 -- ==========================================
--- 9B. ESTRELAS DE FAVORITO (★ no canto superior direito de cada script, nas abas dos jogos)
---
--- Cada estrela é filha do PRÓPRIO cartão do script (dentro de um Frame
--- transparente sem layout), por isso o Roblox move-a, recorta-a e esconde-a
--- junto com o cartão: zero atraso ao arrastar o menu, sem polling.
--- Só se o cartão tiver um UIListLayout/UIGrid direto (a estrela entraria no
--- layout) é que se usa o modo "flutuante": um Frame por cima da janela, dentro
--- do mesmo ScreenGui, que segue o cartão a cada frame.
+-- 8B. ESTRELAS DE FAVORITO (★ no canto superior direito de cada script, nas abas dos jogos)
 -- ==========================================
 task.spawn(function()
-	task.wait(0.8) -- deixa o WindUI acabar de montar as abas
+	task.wait(0.8)
 
 	local RunService = game:GetService("RunService")
 	local TweenService = game:GetService("TweenService")
@@ -2251,7 +2159,6 @@ task.spawn(function()
 	local STAR_OFF = Color3.fromRGB(150, 150, 160)
 	local STAR_ON = Color3.fromRGB(255, 200, 40)
 
-	-- ScreenGui do WindUI
 	local found: ScreenGui? = nil
 	local okM, settingsMain = pcall(function()
 		return SettingsTab.UIElements.Main
@@ -2268,7 +2175,6 @@ task.spawn(function()
 	end
 	local windGui: ScreenGui = found
 
-	-- Índice de todos os TextLabels da GUI por texto
 	local labelsByText: { [string]: { TextLabel } } = {}
 	for _, d in ipairs(windGui:GetDescendants()) do
 		if d:IsA("TextLabel") and d.Text ~= "" then
@@ -2313,7 +2219,6 @@ task.spawn(function()
 		return nil
 	end
 
-	-- Encontra o cartão de cada script (o mais "dentro" da aba do próprio jogo)
 	local entries = {}
 	local usedCards: { [Instance]: boolean } = {}
 
@@ -2349,7 +2254,6 @@ task.spawn(function()
 					CardInstances[getFavKey(gName, info.name)] = bestCard
 					table.insert(entries, { game = gName, name = info.name, url = info.url, card = bestCard })
 				else
-					-- Plano B: botão normal no fim da aba, para nunca ficares sem poder favoritar
 					warn("[Eclipse Stars] Cartão não encontrado para: " .. info.name .. " (" .. gName .. ")")
 					local fKey = getFavKey(gName, info.name)
 					GameTabs[gName]:Button({
@@ -2368,10 +2272,7 @@ task.spawn(function()
 		return
 	end
 
-	-- Geometria da estrela: canto superior direito do cartão, alinhada com o título.
-	-- Ajusta os 3 valores se precisares: tamanho (0.058), distância à direita (0.022), altura (0.036) — em fração da largura do cartão.
 	local function starGeom(cp: Vector2, cs: Vector2): (number, number, number)
-		-- medidas pela LARGURA do cartão (a altura varia com o nº de botões)
 		local d = cs.X * 0.058
 		local cx = cp.X + cs.X - cs.X * 0.022 - d / 2
 		local cy = cp.Y + cs.X * 0.036
@@ -2387,7 +2288,6 @@ task.spawn(function()
 		return false
 	end
 
-	-- Modo principal: estrela filha do cartão (sem atraso ao mexer no menu)
 	local function attachStar(card: GuiObject, star: TextButton): boolean
 		if hasLayout(card) then
 			return false
@@ -2399,9 +2299,6 @@ task.spawn(function()
 			end
 		end
 
-		-- Frame transparente com tamanho ZERO (sem layout, não bloqueia cliques).
-		-- Tem de ser zero: um tamanho em escala (1,1) dentro de um cartão com
-		-- AutomaticSize "prende" o cartão ao tamanho que ele já tem e fá-lo crescer.
 		local wrap = Instance.new("Frame")
 		wrap.Name = "FavStarHost"
 		wrap.BackgroundTransparency = 1
@@ -2411,7 +2308,6 @@ task.spawn(function()
 		wrap.ZIndex = 100
 		wrap.Parent = card
 
-		-- Sonda minúscula (10x10) só para medir a escala local (UIScale)
 		local probe = Instance.new("Frame")
 		probe.Name = "Probe"
 		probe.BackgroundTransparency = 1
@@ -2426,9 +2322,6 @@ task.spawn(function()
 		star.Visible = true
 		star.Parent = wrap
 
-		-- A posição é calculada UMA vez por mudança de tamanho (não a cada frame):
-		-- depois disso o Roblox move a estrela com o cartão. Usa a origem real do
-		-- frame (wrap), por isso funciona mesmo que o cartão tenha UIPadding.
 		local function layout()
 			local k = probe.AbsoluteSize.X / 10
 			local cs = card.AbsoluteSize
@@ -2452,8 +2345,6 @@ task.spawn(function()
 		return true
 	end
 
-	-- Cola um botão extra (ex.: o lápis) ao canto do cartão, ao lado da estrela
-	-- "shift" = quantos tamanhos de estrela fica à esquerda da estrela
 	local function attachCorner(card: GuiObject, obj: GuiObject, hostName: string, shift: number): boolean
 		if hasLayout(card) then
 			return false
@@ -2509,7 +2400,6 @@ task.spawn(function()
 		return true
 	end
 
-	-- Modo flutuante (só se algum cartão tiver layout direto)
 	local floating = {}
 	local overlay: Frame? = nil
 	local floatProbe: Frame? = nil
@@ -2533,7 +2423,6 @@ task.spawn(function()
 		ov.ZIndex = 9999
 		ov.Parent = windGui
 
-		-- Sonda 100x100 na origem local: dá a origem e a escala reais do ScreenGui
 		local pr = Instance.new("Frame")
 		pr.Name = "Probe"
 		pr.BackgroundTransparency = 1
@@ -2565,7 +2454,6 @@ task.spawn(function()
 		star.TextScaled = true
 		star.TextColor3 = (favoritesData[fKey] ~= nil) and STAR_ON or STAR_OFF
 
-		-- chamado por setFavorite (também quando removes na aba Favoritos)
 		FavStarRefresh[fKey] = function()
 			local on = favoritesData[fKey] ~= nil
 			TweenService:Create(star, TweenInfo.new(0.15), { TextColor3 = on and STAR_ON or STAR_OFF }):Play()
@@ -2593,7 +2481,6 @@ task.spawn(function()
 			table.insert(floating, { card = e.card, star = star })
 		end
 
-		-- lápis ✎ (editar a configuração do script), ao lado da estrela
 		if ScriptConfigSpecs[e.name] then
 			local pencil = makePencilButton()
 			pencil.Activated:Connect(function()
@@ -2601,7 +2488,6 @@ task.spawn(function()
 			end)
 			if not attachCorner(e.card, pencil, "EditHost", 1.5) then
 				pencil:Destroy()
-				-- plano B: botão normal na aba
 				GameTabs[e.game]:Button({
 					Title = "Configurar: " .. e.name,
 					Icon = "settings",
@@ -2617,7 +2503,6 @@ task.spawn(function()
 		local ov: Frame = overlay
 		local pr: Frame = floatProbe
 
-		-- Mede um cartão (em pixels absolutos): visível?, tamanho, centro da estrela
 		local function measure(card: GuiObject): (boolean, number, number, number)
 			local size = card.AbsoluteSize
 			local pos = card.AbsolutePosition
@@ -2651,13 +2536,12 @@ task.spawn(function()
 
 		local conn: RBXScriptConnection
 		conn = RunService.RenderStepped:Connect(function()
-			if not windGui.Parent then -- WindUI foi destruído
+			if not windGui.Parent then
 				conn:Disconnect()
 				ov:Destroy()
 				return
 			end
 
-			-- 1) lê tudo, 2) escreve tudo (evita misturar leituras com escritas)
 			local o = pr.AbsolutePosition
 			local k = pr.AbsoluteSize.X / 100
 			local results = {}
@@ -2684,19 +2568,8 @@ task.spawn(function()
 end)
 
 -- ==========================================
--- 10. PESQUISA NA SIDEBAR (filtra a lista de jogos)
---
--- Em vez de procurar um ScrollingFrame por texto, partimos dos frames que o
--- próprio WindUI criou para as abas (Tab.UIElements.Main), descobrimos o
--- contentor REAL da lista (ancestral comum entre "Configurações" e o 1º jogo)
--- e só depois inserimos os nossos elementos nesse mesmo contentor.
---
--- O botão "Pesquisar" é um CLONE de uma aba-molde do próprio WindUI
--- (ícone "search" + fonte + estilo iguais às outras). A aba-molde fica escondida.
--- A caixa de pesquisa esconde-se sempre que clicas noutro item da sidebar.
+-- 9. PESQUISA NA SIDEBAR (filtra a lista de jogos)
 -- ==========================================
-
--- Aba-molde: só serve para o WindUI desenhar o ícone/fonte/estilo certos.
 local SearchHelperMain: GuiObject? = nil
 do
 	local okTab, tab = pcall(function()
@@ -2708,15 +2581,14 @@ do
 		end)
 		if okMain and typeof(main) == "Instance" and main:IsA("GuiObject") then
 			SearchHelperMain = main
-			main.Visible = false -- esconde já, antes de ser desenhada
+			main.Visible = false
 		end
 	end
 end
 
 task.spawn(function()
-	task.wait(0.6) -- deixa o WindUI acabar de montar/animar a sidebar
+	task.wait(0.6)
 
-	-- 1) Âncora = botão da aba na sidebar
 	local function getAnchor(tab: any, title: string): GuiObject?
 		local ok, main = pcall(function()
 			return tab.UIElements.Main
@@ -2724,7 +2596,6 @@ task.spawn(function()
 		if ok and typeof(main) == "Instance" and main:IsA("GuiObject") then
 			return main
 		end
-		-- Plano B (frágil): procura o texto do título na GUI do WindUI
 		local gui = getLoaderGui()
 		if gui then
 			for _, d in ipairs(gui:GetDescendants()) do
@@ -2748,7 +2619,6 @@ task.spawn(function()
 		return
 	end
 
-	-- 2) Contentor real da lista = ancestral comum mais próximo
 	local found: Instance? = settingsAnchor
 	while found and not gameAnchor:IsDescendantOf(found) do
 		found = found.Parent
@@ -2760,7 +2630,6 @@ task.spawn(function()
 	end
 	local list: Instance = found
 
-	-- Dado qualquer descendente, devolve a "linha" (filho direto do contentor)
 	local function rowOf(inst: Instance): GuiObject?
 		local node: Instance? = inst
 		while node and node.Parent ~= list do
@@ -2789,7 +2658,6 @@ task.spawn(function()
 		end
 	end
 
-	-- Limpa restos de execuções/versões anteriores
 	local gui = list:FindFirstAncestorOfClass("ScreenGui")
 	if gui then
 		for _, d in ipairs(gui:GetDescendants()) do
@@ -2799,7 +2667,6 @@ task.spawn(function()
 		end
 	end
 
-	-- 3) Foto da ordem VISUAL atual (posição Y -> LayoutOrder -> ordem de criação)
 	local snapshot = {}
 	for i, child in ipairs(list:GetChildren()) do
 		if child:IsA("GuiObject") then
@@ -2816,7 +2683,6 @@ task.spawn(function()
 		return a.idx < b.idx
 	end)
 
-	-- Fonte/tamanho/cor de referência = texto de "Configurações"
 	local refLabel: TextLabel? = nil
 	for _, d in ipairs(settingsRow:GetDescendants()) do
 		if d:IsA("TextLabel") then
@@ -2833,7 +2699,6 @@ task.spawn(function()
 		w = UDim.new(1, -7)
 	end
 
-	-- 4) Botão "Pesquisar" = clone da aba-molde (igual às outras linhas)
 	local SearchButton: GuiObject
 	local ClickTarget: GuiButton
 
@@ -2843,14 +2708,12 @@ task.spawn(function()
 	end
 
 	if helperRow then
-		helperRow.Visible = false -- a aba-molde original fica escondida
+		helperRow.Visible = false
 		local clone = helperRow:Clone()
 		clone.Name = "CustomSearchButton"
 		clone.Visible = true
 		clone.Parent = list
 
-		-- O clone não tem os eventos do WindUI (não abre aba nenhuma);
-		-- pomos um botão invisível por cima só para detetar o clique.
 		local overlay = Instance.new("TextButton")
 		overlay.Name = "ClickArea"
 		overlay.BackgroundTransparency = 1
@@ -2864,7 +2727,6 @@ task.spawn(function()
 		SearchButton = clone
 		ClickTarget = overlay
 	else
-		-- Plano B: botão simples, sem emoji, com a fonte copiada de Configurações
 		local btn = Instance.new("TextButton")
 		btn.Name = "CustomSearchButton"
 		btn.Size = UDim2.new(w.Scale, w.Offset, 0, 34)
@@ -2894,7 +2756,6 @@ task.spawn(function()
 		ClickTarget = btn
 	end
 
-	-- Caixa de pesquisa (escondida por defeito), com a mesma fonte das abas
 	local SearchBox = Instance.new("TextBox")
 	SearchBox.Name = "CustomSidebarSearch"
 	SearchBox.Size = UDim2.new(w.Scale, w.Offset, 0, 34)
@@ -2930,7 +2791,6 @@ task.spawn(function()
 	boxStroke.Transparency = 0.88
 	boxStroke.Parent = SearchBox
 
-	-- 5) Renumera TUDO por ordem visual e mete Pesquisar + caixa logo a seguir a Configurações
 	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	local order = 0
 	for _, s in ipairs(snapshot) do
@@ -2942,7 +2802,6 @@ task.spawn(function()
 		end
 	end
 
-	-- 6) Filtro em tempo real (só mexe nas linhas dos jogos; Favoritos/Configurações ficam intactos)
 	local function applyFilter(raw: string)
 		local q = string.lower((string.gsub(raw, "^%s*(.-)%s*$", "%1")))
 		for gName, row in pairs(gameRows) do
@@ -2950,7 +2809,6 @@ task.spawn(function()
 		end
 	end
 
-	-- Fecha a pesquisa: esconde a caixa, limpa o texto e mostra todos os jogos outra vez
 	local function closeSearch()
 		if not SearchBox.Visible then
 			return
@@ -2976,7 +2834,6 @@ task.spawn(function()
 		applyFilter(SearchBox.Text)
 	end)
 
-	-- 7) Clicar em QUALQUER outro item da sidebar (Favoritos, Configurações, jogos...) fecha a pesquisa
 	local function hookRow(row: GuiObject)
 		if row:IsA("GuiButton") then
 			row.Activated:Connect(closeSearch)
@@ -3005,7 +2862,7 @@ task.spawn(function()
 end)
 
 -- ==========================================
--- 11. EXECUÇÃO DO AUTO EXECUTE AO ABRIR
+-- 10. EXECUÇÃO DO AUTO EXECUTE AO ABRIR
 -- ==========================================
 if getgenv().AutoExecute ~= nil then
 	autoExecData.enabled = getgenv().AutoExecute
