@@ -1180,11 +1180,12 @@ if getgenv().CloseOnExecute ~= nil then
 end
 
 local closeLoaderFn: () -> () = function() end
+local unloadLoaderFn: () -> () = function() end
 
 local function afterExecuteSuccess()
 	if settingsData.closeOnExecute then
 		task.delay(0.15, function()
-			closeLoaderFn()
+			unloadLoaderFn()
 		end)
 	end
 end
@@ -1453,8 +1454,8 @@ task.delay(0.5, function()
 end)
 
 ExecSection:Toggle({
-	Title = "Fechar o loader ao executar",
-	Desc = "Depois de executares um script, o menu fecha sozinho.",
+	Title = "Fechar e descarregar o loader",
+	Desc = "Depois de executares um script, o menu fecha e é destruído da memória.",
 	Value = settingsData.closeOnExecute,
 	Callback = function(state)
 		if not settingsReady then
@@ -1552,6 +1553,16 @@ end
 
 closeLoaderFn = function()
 	setLoaderVisible(false)
+end
+
+unloadLoaderFn = function()
+	local gui = getLoaderGui()
+	if gui then
+		gui:Destroy()
+	end
+	if notifHolder and notifHolder.Parent then
+		notifHolder.Parent:Destroy()
+	end
 end
 
 local KeybindSection = SettingsTab:Section({ Title = "Interface" })
