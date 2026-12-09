@@ -1,4 +1,3 @@
-
 local DefaultConfig = {
   Team = "Pirates",
   FastTween = true,
