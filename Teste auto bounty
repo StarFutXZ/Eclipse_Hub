@@ -1,11 +1,12 @@
 -- =====================================================================
--- AUTO BOUNTY — standalone (Mobile Fix 2)
+-- AUTO BOUNTY — Standalone (Native Custom UI)
 -- =====================================================================
 
 local RunService       = game:GetService("RunService")
 local Players          = game:GetService("Players")
 local ReplicatedStorage= game:GetService("ReplicatedStorage")
 local TweenService     = game:GetService("TweenService")
+local UIS              = game:GetService("UserInputService")
 local LocalPlayer      = Players.LocalPlayer
 
 local Config = {
@@ -248,9 +249,6 @@ local function AutoBountyTick()
     if not AB.target then
         AB.target = PickTarget()
         if not AB.target then return end
-        pcall(function()
-            _G.__ABStatusLabel.Text = "Alvo: " .. AB.target.Name
-        end)
     end
 
     local target = AB.target
@@ -279,10 +277,6 @@ local function AutoBountyTick()
     if Config.Attack and dist <= 500 then
         DoAttack(target)
     end
-
-    pcall(function()
-        _G.__ABStatusLabel.Text = string.format("Alvo: %s | %dm", target.Name, math.floor(dist))
-    end)
 end
 
 local ABConnection
@@ -299,126 +293,323 @@ local function StopAB()
     end
     AB.target = nil
     StopTween()
-    pcall(function()
-        _G.__ABStatusLabel.Text = "Auto Bounty: OFF"
-    end)
 end
 
--- ============ UI (WindUI) ============
-local WindUI = loadstring(request({
-    Url = "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"
-}).Body)()
+-- =====================================================================
+-- NATIVE CUSTOM UI (Roblox API)
+-- =====================================================================
 
-local Window = WindUI:CreateWindow({
-    Title       = "Auto Bounty",
-    Icon        = "crosshair",
-    Author      = "mobile",
-    Folder      = "AB_WindUI",
-    Size        = UDim2.fromOffset(380, 420),
-    Transparent = false,
-    Theme       = "Dark",
-    -- REMOVIDO SideBarWidth = 0 (era o que deixava a tela vazia)
-    OpenButton  = {
-        Title = "AB",
-        CornerRadius = UDim.new(1, 0),
-        Color = ColorSequence.new(Color3.fromRGB(255, 50, 50), Color3.fromRGB(150, 0, 0)),
-        Draggable = true,
-        Enabled = true,
-    }
-})
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-local Tab = Window:Tab({ Title = "Auto Bounty", Icon = "skull" })
-local Section = Tab:Section({ Title = "Configurações" })
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AB_CustomUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = playerGui
 
-Section:Toggle({
-    Title = "Ligar Auto Bounty",
-    Value = Config.Enabled,
-    Callback = function(v)
-        Config.Enabled = v
-        if v then StartAB() else StopAB() end
+-- Botão Flutuante (Abrir/Fechar)
+local OpenBtn = Instance.new("TextButton")
+OpenBtn.Name = "OpenBtn"
+OpenBtn.Parent = ScreenGui
+OpenBtn.Size = UDim2.new(0, 50, 0, 50)
+OpenBtn.Position = UDim2.new(0, 20, 0.5, -25)
+OpenBtn.BackgroundColor3 = Color3.fromRGB(200, 30, 30)
+OpenBtn.Text = "AB"
+OpenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+OpenBtn.Font = Enum.Font.GothamBold
+OpenBtn.TextSize = 20
+OpenBtn.BorderSizePixel = 0
+OpenBtn.Visible = true
+OpenBtn.Active = true
+OpenBtn.Draggable = true
+
+local UICorner = Instance.new("UICorner", OpenBtn)
+UICorner.CornerRadius = UDim.new(1, 0)
+
+-- Frame Principal
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Parent = ScreenGui
+MainFrame.Size = UDim2.new(0, 300, 0, 420)
+MainFrame.Position = UDim2.new(0.5, -150, 0.5, -210)
+MainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+MainFrame.BorderSizePixel = 0
+MainFrame.Visible = false
+MainFrame.Active = true
+
+local MainCorner = Instance.new("UICorner", MainFrame)
+MainCorner.CornerRadius = UDim.new(0, 10)
+
+local MainStroke = Instance.new("UIStroke", MainFrame)
+MainStroke.Color = Color3.fromRGB(200, 30, 30)
+MainStroke.Thickness = 2
+
+-- Título
+local TitleBar = Instance.new("Frame")
+TitleBar.Name = "TitleBar"
+TitleBar.Parent = MainFrame
+TitleBar.Size = UDim2.new(1, 0, 0, 40)
+TitleBar.BackgroundColor3 = Color3.fromRGB(200, 30, 30)
+TitleBar.BorderSizePixel = 0
+
+local TitleCorner = Instance.new("UICorner", TitleBar)
+TitleCorner.CornerRadius = UDim.new(0, 10)
+
+-- Fechar Botão
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Parent = TitleBar
+CloseBtn.Size = UDim2.new(0, 40, 0, 40)
+CloseBtn.Position = UDim2.new(1, -40, 0, 0)
+CloseBtn.BackgroundTransparency = 1
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 18
+
+-- Título Texto
+local TitleText = Instance.new("TextLabel")
+TitleText.Parent = TitleBar
+TitleText.Size = UDim2.new(1, -80, 1, 0)
+TitleText.Position = UDim2.new(0, 10, 0, 0)
+TitleText.BackgroundTransparency = 1
+TitleText.Text = "AUTO BOUNTY"
+TitleText.TextColor3 = Color3.fromRGB(255, 255, 255)
+TitleText.Font = Enum.Font.GothamBold
+TitleText.TextSize = 16
+TitleText.TextXAlignment = Enum.TextXAlignment.Left
+
+-- Aba Rolar
+local ScrollFrame = Instance.new("ScrollingFrame")
+ScrollFrame.Parent = MainFrame
+ScrollFrame.Size = UDim2.new(1, -20, 1, -60)
+ScrollFrame.Position = UDim2.new(0, 10, 0, 50)
+ScrollFrame.BackgroundTransparency = 1
+ScrollFrame.BorderSizePixel = 0
+ScrollFrame.ScrollBarThickness = 4
+ScrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+ScrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+
+local UIList = Instance.new("UIListLayout")
+UIList.Parent = ScrollFrame
+UIList.SortOrder = Enum.SortOrder.LayoutOrder
+UIList.Padding = UDim.new(0, 8)
+
+-- Funções auxiliares para criar os botões
+local function CreateButton(text, color, parent)
+    local btn = Instance.new("TextButton")
+    btn.Parent = parent
+    btn.Size = UDim2.new(1, 0, 0, 40)
+    btn.BackgroundColor3 = color or Color3.fromRGB(50, 50, 50)
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 14
+    btn.BorderSizePixel = 0
+    local c = Instance.new("UICorner", btn)
+    c.CornerRadius = UDim.new(0, 6)
+    return btn
+end
+
+local function CreateControlRow(labelText, val, parent, callback)
+    local row = Instance.new("Frame")
+    row.Parent = parent
+    row.Size = UDim2.new(1, 0, 0, 40)
+    row.BackgroundTransparency = 1
+    
+    local label = Instance.new("TextLabel")
+    label.Parent = row
+    label.Size = UDim2.new(0.5, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = labelText .. ": " .. tostring(val)
+    label.TextColor3 = Color3.fromRGB(200, 200, 200)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    
+    local minusBtn = Instance.new("TextButton")
+    minusBtn.Parent = row
+    minusBtn.Size = UDim2.new(0, 30, 0, 30)
+    minusBtn.Position = UDim2.new(0.6, 0, 0.5, -15)
+    minusBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+    minusBtn.Text = "-"
+    minusBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    minusBtn.Font = Enum.Font.GothamBold
+    
+    local plusBtn = Instance.new("TextButton")
+    plusBtn.Parent = row
+    plusBtn.Size = UDim2.new(0, 30, 0, 30)
+    plusBtn.Position = UDim2.new(1, -30, 0.5, -15)
+    plusBtn.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+    plusBtn.Text = "+"
+    plusBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    plusBtn.Font = Enum.Font.GothamBold
+    
+    return label, minusBtn, plusBtn
+end
+
+-- 1. Ligar/Desligar Toggle
+local MainToggle = CreateButton("AUTO BOUNTY: OFF", Color3.fromRGB(150, 30, 30), ScrollFrame)
+MainToggle.TextSize = 16
+MainToggle.Font = Enum.Font.GothamBold
+
+MainToggle.MouseButton1Click:Connect(function()
+    Config.Enabled = not Config.Enabled
+    if Config.Enabled then
+        MainToggle.Text = "AUTO BOUNTY: ON"
+        MainToggle.BackgroundColor3 = Color3.fromRGB(30, 150, 30)
+        StartAB()
+    else
+        MainToggle.Text = "AUTO BOUNTY: OFF"
+        MainToggle.BackgroundColor3 = Color3.fromRGB(150, 30, 30)
+        StopAB()
     end
-})
+end)
 
-Section:Dropdown({
-    Title = "Prioridade de Alvo",
-    Values = {"Mais Próximo", "Maior Bounty"},
-    Value = Config.TargetMode,
-    Callback = function(v) Config.TargetMode = v end
-})
+-- 2. Toggle TP
+local TPBtn = CreateButton("Auto Teleport: ON", Color3.fromRGB(50, 50, 50), ScrollFrame)
+TPBtn.MouseButton1Click:Connect(function()
+    Config.Teleport = not Config.Teleport
+    TPBtn.Text = "Auto Teleport: " .. (Config.Teleport and "ON" or "OFF")
+    TPBtn.BackgroundColor3 = Config.Teleport and Color3.fromRGB(50, 80, 50) or Color3.fromRGB(50, 50, 50)
+end)
 
-Section:Slider({
-    Title = "Alcance de Busca",
-    Value = { Min = 100, Max = 10000, Default = Config.Range },
-    Callback = function(v) Config.Range = v end
-})
+-- 3. Toggle Ataque
+local AtkBtn = CreateButton("Auto Ataque: ON", Color3.fromRGB(50, 50, 50), ScrollFrame)
+AtkBtn.MouseButton1Click:Connect(function()
+    Config.Attack = not Config.Attack
+    AtkBtn.Text = "Auto Ataque: " .. (Config.Attack and "ON" or "OFF")
+    AtkBtn.BackgroundColor3 = Config.Attack and Color3.fromRGB(50, 80, 50) or Color3.fromRGB(50, 50, 50)
+end)
 
-Section:Slider({
-    Title = "Bounty Mínimo",
-    Value = { Min = 0, Max = 100000000, Default = Config.MinBounty },
-    Callback = function(v) Config.MinBounty = v end
-})
+-- 4. Toggle Predict
+local PredBtn = CreateButton("Predição: ON", Color3.fromRGB(50, 50, 50), ScrollFrame)
+PredBtn.MouseButton1Click:Connect(function()
+    Config.Predict = not Config.Predict
+    PredBtn.Text = "Predição: " .. (Config.Predict and "ON" or "OFF")
+    PredBtn.BackgroundColor3 = Config.Predict and Color3.fromRGB(50, 80, 50) or Color3.fromRGB(50, 50, 50)
+end)
 
-Section:Slider({
-    Title = "Taxa de Ataque (Hz)",
-    Value = { Min = 2, Max = 60, Default = Config.AttackHz },
-    Callback = function(v) Config.AttackHz = v end
-})
+-- 5. Toggle Team Check
+local TeamBtn = CreateButton("Team Check: ON", Color3.fromRGB(50, 50, 50), ScrollFrame)
+TeamBtn.MouseButton1Click:Connect(function()
+    Config.TeamCheck = not Config.TeamCheck
+    TeamBtn.Text = "Team Check: " .. (Config.TeamCheck and "ON" or "OFF")
+    TeamBtn.BackgroundColor3 = Config.TeamCheck and Color3.fromRGB(50, 80, 50) or Color3.fromRGB(50, 50, 50)
+end)
 
-Section:Dropdown({
-    Title = "Parte de Ataque",
-    Values = {"Head", "UpperTorso", "LowerTorso", "HumanoidRootPart"},
-    Value = Config.AttackPart,
-    Callback = function(v) Config.AttackPart = v end
-})
-
-Section:Toggle({
-    Title = "Auto Teleport",
-    Value = Config.Teleport,
-    Callback = function(v) Config.Teleport = v end
-})
-
-Section:Toggle({
-    Title = "Predição de Movimento",
-    Value = Config.Predict,
-    Callback = function(v) Config.Predict = v end
-})
-
-Section:Toggle({
-    Title = "Auto Ataque",
-    Value = Config.Attack,
-    Callback = function(v) Config.Attack = v end
-})
-
-Section:Toggle({
-    Title = "Team Check",
-    Value = Config.TeamCheck,
-    Callback = function(v) Config.TeamCheck = v end
-})
-
-Section:Button({
-    Title = "Limpar Alvo + Blacklist",
-    Callback = function()
-        AB.target = nil
-        table.clear(AB.blacklist)
+-- 6. Prioridade de Alvo
+local TargetBtn = CreateButton("Alvo: Mais Próximo", Color3.fromRGB(50, 50, 50), ScrollFrame)
+TargetBtn.MouseButton1Click:Connect(function()
+    if Config.TargetMode == "Mais Próximo" then
+        Config.TargetMode = "Maior Bounty"
+        TargetBtn.Text = "Alvo: Maior Bounty"
+    else
+        Config.TargetMode = "Mais Próximo"
+        TargetBtn.Text = "Alvo: Mais Próximo"
     end
-})
+end)
 
--- ============ status label ============
-local sgui = Instance.new("ScreenGui")
-sgui.Name = "AB_StatusGui"
-sgui.ResetOnSpawn = false
-sgui.Parent = LocalPlayer:FindFirstChild("PlayerGui") or game:GetService("CoreGui")
+-- 7. Controles de Range e Hz
+local RLabel, RMinus, RPlus = CreateControlRow("Range", Config.Range, ScrollFrame)
+RMinus.MouseButton1Click:Connect(function()
+    Config.Range = math.max(100, Config.Range - 500)
+    RLabel.Text = "Range: " .. Config.Range
+end)
+RPlus.MouseButton1Click:Connect(function()
+    Config.Range = math.min(10000, Config.Range + 500)
+    RLabel.Text = "Range: " .. Config.Range
+end)
 
-local label = Instance.new("TextLabel")
-label.Name = "AB_StatusLabel"
-label.AnchorPoint = Vector2.new(0.5, 0)
-label.Position = UDim2.new(0.5, 0, 0, 8)
-label.Size = UDim2.new(0, 300, 0, 26)
-label.BackgroundTransparency = 1
-label.TextColor3 = Color3.fromRGB(255, 90, 90)
-label.TextStrokeTransparency = 0
-label.Font = Enum.Font.SourceSansBold
-label.TextSize = 18
-label.Text = "Auto Bounty: OFF"
-label.Parent = sgui
-_G.__ABStatusLabel = label
+local HLabel, HMinus, HPlus = CreateControlRow("Atk Hz", Config.AttackHz, ScrollFrame)
+HMinus.MouseButton1Click:Connect(function()
+    Config.AttackHz = math.max(2, Config.AttackHz - 2)
+    HLabel.Text = "Atk Hz: " .. Config.AttackHz
+end)
+HPlus.MouseButton1Click:Connect(function()
+    Config.AttackHz = math.min(60, Config.AttackHz + 2)
+    HLabel.Text = "Atk Hz: " .. Config.AttackHz
+end)
+
+-- 8. Limpar Alvo
+local ClearBtn = CreateButton("Limpar Alvo + Blacklist", Color3.fromRGB(180, 50, 50), ScrollFrame)
+ClearBtn.MouseButton1Click:Connect(function()
+    AB.target = nil
+    table.clear(AB.blacklist)
+    ClearBtn.Text = "Limpo!"
+    task.wait(1)
+    ClearBtn.Text = "Limpar Alvo + Blacklist"
+end)
+
+-- ============ ARRASTAR JANELA (MOBILE/Pc) ============
+local dragging = false
+local dragInput, dragStart, startPos
+
+TitleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = MainFrame.Position
+        
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+TitleBar.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        local delta = input.Position - dragStart
+        MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+-- ============ ABRIR/FECHAR ============
+OpenBtn.MouseButton1Click:Connect(function()
+    MainFrame.Visible = not MainFrame.Visible
+    if MainFrame.Visible then
+        OpenBtn.BackgroundColor3 = Color3.fromRGB(30, 150, 30) -- Fica verde quando aberto
+    else
+        OpenBtn.BackgroundColor3 = Color3.fromRGB(200, 30, 30) -- Fica vermelho quando fechado
+    end
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+    MainFrame.Visible = false
+    OpenBtn.BackgroundColor3 = Color3.fromRGB(200, 30, 30)
+end)
+
+-- Label de status no topo
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Parent = ScreenGui
+StatusLabel.Size = UDim2.new(1, 0, 0, 20)
+StatusLabel.Position = UDim2.new(0, 0, 0, 5)
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Text = "Auto Bounty: Aguardando..."
+StatusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+StatusLabel.TextStrokeTransparency = 0
+StatusLabel.Font = Enum.Font.GothamBold
+StatusLabel.TextSize = 14
+StatusLabel.ZIndex = 10
+
+-- Atualiza a label de status via loop
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        if Config.Enabled then
+            if AB.target then
+                StatusLabel.Text = "Atacando: " .. AB.target.Name
+            else
+                StatusLabel.Text = "Procurando Alvo..."
+            end
+        else
+            StatusLabel.Text = ""
+        end
+    end
+end)
