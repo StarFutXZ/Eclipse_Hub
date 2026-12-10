@@ -1,16 +1,13 @@
 -- =====================================================================
--- AUTO BOUNTY — standalone
--- cola no executor, executa. tecla B liga/desliga.
+-- AUTO BOUNTY — standalone (Mobile Fix)
 -- =====================================================================
 
 local RunService       = game:GetService("RunService")
 local Players          = game:GetService("Players")
 local ReplicatedStorage= game:GetService("ReplicatedStorage")
 local TweenService     = game:GetService("TweenService")
-local UIS              = game:GetService("UserInputService")
 local LocalPlayer      = Players.LocalPlayer
 
--- ============ CONFIG ============
 local Config = {
     Enabled     = false,
     Range       = 5000,
@@ -19,10 +16,9 @@ local Config = {
     AttackHz    = 20,
     Teleport    = true,
     Predict     = true,
-    TargetMode  = "Mais Próximo",   -- "Mais Próximo" | "Maior Bounty"
+    TargetMode  = "Mais Próximo",
     TeamCheck   = true,
     AttackPart  = "Head",
-    ToggleKey   = Enum.KeyCode.B,
 }
 
 -- ============ REMOTES ============
@@ -313,23 +309,28 @@ local WindUI = loadstring(request({
     Url = "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"
 }).Body)()
 
-WindUI:SetTheme("Dark")
-
 local Window = WindUI:CreateWindow({
-    Title      = "Auto Bounty",
-    Icon       = "crosshair",
-    Author     = "standalone",
-    Folder     = "AB_WindUI",
-    Size       = UDim2.fromOffset(420, 380),
-    Transparent= true,
-    Theme      = "Dark",
-    SideBarWidth = 0,
-    ToggleKey  = Enum.KeyCode.RightShift,
+    Title       = "Auto Bounty",
+    Icon        = "crosshair",
+    Author      = "mobile",
+    Folder      = "AB_WindUI",
+    Size        = UDim2.fromOffset(380, 400),
+    Transparent = false, -- fix do bug de tela invisível no celular
+    Theme       = "Dark",
+    SideBarWidth= 0,
+    OpenButton  = { -- botão pra abrir no celular
+        Title = "AB",
+        CornerRadius = UDim.new(1, 0),
+        Color = ColorSequence.new(Color3.fromRGB(255, 50, 50), Color3.fromRGB(150, 0, 0)),
+        Draggable = true,
+        Enabled = true,
+    }
 })
 
 local Tab = Window:Tab({ Title = "Auto Bounty", Icon = "skull" })
+local Section = Tab:Section({ Title = "Configurações" }) -- WindUI precisa da Section pra renderizar os itens
 
-Tab:Toggle({
+Section:Toggle({
     Title = "Ligar Auto Bounty",
     Value = Config.Enabled,
     Callback = function(v)
@@ -338,63 +339,63 @@ Tab:Toggle({
     end
 })
 
-Tab:Dropdown({
+Section:Dropdown({
     Title = "Prioridade de Alvo",
     Values = {"Mais Próximo", "Maior Bounty"},
     Value = Config.TargetMode,
     Callback = function(v) Config.TargetMode = v end
 })
 
-Tab:Slider({
-    Title = "Alcance de Busca (studs)",
+Section:Slider({
+    Title = "Alcance de Busca",
     Value = { Min = 100, Max = 10000, Default = Config.Range },
     Callback = function(v) Config.Range = v end
 })
 
-Tab:Slider({
-    Title = "Bounty Mínimo do Alvo",
+Section:Slider({
+    Title = "Bounty Mínimo",
     Value = { Min = 0, Max = 100000000, Default = Config.MinBounty },
     Callback = function(v) Config.MinBounty = v end
 })
 
-Tab:Slider({
+Section:Slider({
     Title = "Taxa de Ataque (Hz)",
     Value = { Min = 2, Max = 60, Default = Config.AttackHz },
     Callback = function(v) Config.AttackHz = v end
 })
 
-Tab:Dropdown({
+Section:Dropdown({
     Title = "Parte de Ataque",
     Values = {"Head", "UpperTorso", "LowerTorso", "HumanoidRootPart"},
     Value = Config.AttackPart,
     Callback = function(v) Config.AttackPart = v end
 })
 
-Tab:Toggle({
+Section:Toggle({
     Title = "Auto Teleport",
     Value = Config.Teleport,
     Callback = function(v) Config.Teleport = v end
 })
 
-Tab:Toggle({
+Section:Toggle({
     Title = "Predição de Movimento",
     Value = Config.Predict,
     Callback = function(v) Config.Predict = v end
 })
 
-Tab:Toggle({
+Section:Toggle({
     Title = "Auto Ataque",
     Value = Config.Attack,
     Callback = function(v) Config.Attack = v end
 })
 
-Tab:Toggle({
-    Title = "Team Check (não bate em marine)",
+Section:Toggle({
+    Title = "Team Check",
     Value = Config.TeamCheck,
     Callback = function(v) Config.TeamCheck = v end
 })
 
-Tab:Button({
+Section:Button({
     Title = "Limpar Alvo + Blacklist",
     Callback = function()
         AB.target = nil
@@ -412,7 +413,7 @@ local label = Instance.new("TextLabel")
 label.Name = "AB_StatusLabel"
 label.AnchorPoint = Vector2.new(0.5, 0)
 label.Position = UDim2.new(0.5, 0, 0, 8)
-label.Size = UDim2.new(0, 400, 0, 26)
+label.Size = UDim2.new(0, 300, 0, 26)
 label.BackgroundTransparency = 1
 label.TextColor3 = Color3.fromRGB(255, 90, 90)
 label.TextStrokeTransparency = 0
@@ -421,18 +422,3 @@ label.TextSize = 18
 label.Text = "Auto Bounty: OFF"
 label.Parent = sgui
 _G.__ABStatusLabel = label
-
--- ============ hotkey B ============
-UIS.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if input.KeyCode == Config.ToggleKey then
-        Config.Enabled = not Config.Enabled
-        if Config.Enabled then StartAB() else StopAB() end
-        label.Text = Config.Enabled and "Auto Bounty: ON" or "Auto Bounty: OFF"
-        Window:Notify({
-            Title   = "Auto Bounty",
-            Content = Config.Enabled and "Ligado" or "Desligado",
-            Duration= 1.5,
-        })
-    end
-end)
