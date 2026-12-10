@@ -1,5 +1,5 @@
 -- =====================================================================
--- AUTO BOUNTY — standalone (Mobile Fix)
+-- AUTO BOUNTY — standalone (Mobile Fix 2)
 -- =====================================================================
 
 local RunService       = game:GetService("RunService")
@@ -314,11 +314,11 @@ local Window = WindUI:CreateWindow({
     Icon        = "crosshair",
     Author      = "mobile",
     Folder      = "AB_WindUI",
-    Size        = UDim2.fromOffset(380, 400),
-    Transparent = false, -- fix do bug de tela invisível no celular
+    Size        = UDim2.fromOffset(380, 420),
+    Transparent = false,
     Theme       = "Dark",
-    SideBarWidth= 0,
-    OpenButton  = { -- botão pra abrir no celular
+    -- REMOVIDO SideBarWidth = 0 (era o que deixava a tela vazia)
+    OpenButton  = {
         Title = "AB",
         CornerRadius = UDim.new(1, 0),
         Color = ColorSequence.new(Color3.fromRGB(255, 50, 50), Color3.fromRGB(150, 0, 0)),
@@ -328,7 +328,7 @@ local Window = WindUI:CreateWindow({
 })
 
 local Tab = Window:Tab({ Title = "Auto Bounty", Icon = "skull" })
-local Section = Tab:Section({ Title = "Configurações" }) -- WindUI precisa da Section pra renderizar os itens
+local Section = Tab:Section({ Title = "Configurações" })
 
 Section:Toggle({
     Title = "Ligar Auto Bounty",
