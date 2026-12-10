@@ -1,0 +1,438 @@
+-- =====================================================================
+-- AUTO BOUNTY — standalone
+-- cola no executor, executa. tecla B liga/desliga.
+-- =====================================================================
+
+local RunService       = game:GetService("RunService")
+local Players          = game:GetService("Players")
+local ReplicatedStorage= game:GetService("ReplicatedStorage")
+local TweenService     = game:GetService("TweenService")
+local UIS              = game:GetService("UserInputService")
+local LocalPlayer      = Players.LocalPlayer
+
+-- ============ CONFIG ============
+local Config = {
+    Enabled     = false,
+    Range       = 5000,
+    MinBounty   = 0,
+    Attack      = true,
+    AttackHz    = 20,
+    Teleport    = true,
+    Predict     = true,
+    TargetMode  = "Mais Próximo",   -- "Mais Próximo" | "Maior Bounty"
+    TeamCheck   = true,
+    AttackPart  = "Head",
+    ToggleKey   = Enum.KeyCode.B,
+}
+
+-- ============ REMOTES ============
+local Net             = ReplicatedStorage:WaitForChild("Modules"):WaitForChild("Net")
+local RegisterAttack  = Net:WaitForChild("RE/RegisterAttack")
+local RegisterHit     = Net:WaitForChild("RE/RegisterHit")
+
+-- ============ HELPERS ============
+local function GetBounty(plr)
+    local ls = plr:FindFirstChild("leaderstats")
+    local b  = ls and ls:FindFirstChild("Bounty/Honor")
+    return b and b.Value or 0
+end
+
+local function IsAlive(char)
+    if not char then return false end
+    local h = char:FindFirstChildOfClass("Humanoid")
+    return h and h.Health > 0
+end
+
+local function IsAlly(plr)
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    local main = pg and pg:FindFirstChild("Main")
+    local frame = main and main:FindFirstChild("Allies")
+        and main.Allies:FindFirstChild("Container")
+        and main.Allies.Container:FindFirstChild("Allies")
+        and main.Allies.Container.Allies:FindFirstChild("ScrollingFrame")
+        and main.Allies.Container.Allies.ScrollingFrame:FindFirstChild("Frame")
+    if not frame then return false end
+    return frame:FindFirstChild(plr.Name) ~= nil
+end
+
+local function IsEnemy(plr)
+    if not plr or plr == LocalPlayer then return false end
+    if IsAlly(plr) then return false end
+    if Config.TeamCheck then
+        local a, b = LocalPlayer.Team, plr.Team
+        if a and b and a.Name == "Marines" and b.Name == "Marines" then return false end
+    end
+    return true
+end
+
+-- ============ ENTRANCES ============
+local World2 = game.PlaceId == 4442272183 or game.PlaceId == 79091703265657
+local World3 = game.PlaceId == 7449423635 or game.PlaceId == 100117331123089
+local TeleportLocations = {}
+if World2 then
+    TeleportLocations = {
+        ["Mansion"]       = Vector3.new(-390, 332, 673),
+        ["Swan Room"]     = Vector3.new(2285, 15, 905),
+        ["Ghost Ship"]    = Vector3.new(923, 126, 32852),
+        ["Zombie Island"] = Vector3.new(-6509, 83, -133),
+    }
+elseif World3 then
+    TeleportLocations = {
+        ["Sea Castle"]     = Vector3.new(-12463.6, 376.26, -7566.08),
+        ["Turtle Mansion"] = Vector3.new(-5060.41, 316.43, -3192.30),
+        ["Judiciary"]      = Vector3.new(-5096.48, 316.43, -3177.91),
+        ["Hydra"]          = Vector3.new(-5027.03, 316.43, -3206.07),
+        ["P2"]             = Vector3.new(5650.94, 1034.45, -350.38),
+    }
+end
+
+local function requestEntrance(pos)
+    pcall(function()
+        ReplicatedStorage.Remotes.CommF_:InvokeServer("requestEntrance", pos)
+    end)
+end
+
+local function GetNearestEntrance(targetPos, myPos)
+    local bestName, bestPos = nil, nil
+    local bestDist = (targetPos - myPos).Magnitude
+    for name, pos in pairs(TeleportLocations) do
+        local d = (targetPos - pos).Magnitude
+        if d < bestDist then
+            bestDist = d; bestName = name; bestPos = pos
+        end
+    end
+    return bestName, bestPos
+end
+
+-- ============ TOPOS / PREDICT ============
+local ActiveTween = nil
+
+local function topos(Pos)
+    local char = LocalPlayer.Character
+    local HRP  = char and char:FindFirstChild("HumanoidRootPart")
+    local Hum  = char and char:FindFirstChildOfClass("Humanoid")
+    if not HRP or not Hum then return end
+
+    HRP.AssemblyLinearVelocity  = Vector3.zero
+    HRP.AssemblyAngularVelocity = Vector3.zero
+    Hum:ChangeState(Enum.HumanoidStateType.Physics)
+
+    local Distance = (Pos.Position - HRP.Position).Magnitude
+    local Speed    = 300
+
+    if ActiveTween then ActiveTween:Cancel() end
+    ActiveTween = TweenService:Create(
+        HRP,
+        TweenInfo.new(Distance / Speed, Enum.EasingStyle.Linear),
+        { CFrame = Pos }
+    )
+    ActiveTween:Play()
+    ActiveTween.Completed:Connect(function()
+        if Hum then Hum:ChangeState(Enum.HumanoidStateType.Running) end
+    end)
+    task.delay(0.05, function()
+        if Hum then Hum:ChangeState(Enum.HumanoidStateType.Running) end
+    end)
+end
+
+local function StopTween()
+    if ActiveTween then
+        ActiveTween:Cancel()
+        ActiveTween = nil
+    end
+end
+
+local PredictLastPos, PredictLastTick = {}, {}
+local function GetPredictedCFrame(hrp)
+    local now = tick()
+    local baseCFrame = hrp.CFrame
+    if not Config.Predict then
+        PredictLastPos[hrp]  = hrp.Position
+        PredictLastTick[hrp] = now
+        return baseCFrame
+    end
+    local v = hrp.AssemblyLinearVelocity
+    if v.Magnitude < 0.1 then v = hrp.Velocity end
+    local derived = Vector3.zero
+    local lp, lt = PredictLastPos[hrp], PredictLastTick[hrp]
+    if lp and lt then
+        local dt = now - lt
+        if dt > 0 and dt < 1 then derived = (hrp.Position - lp) / dt end
+    end
+    PredictLastPos[hrp]  = hrp.Position
+    PredictLastTick[hrp] = now
+    local final = v
+    if derived.Magnitude > v.Magnitude then final = derived end
+    local amt = 0.08 + final.Magnitude * 0.0016
+    if amt > 0.5 then amt = 0.5 end
+    local predicted = hrp.Position + final * amt
+    return CFrame.new(predicted) * (baseCFrame - baseCFrame.Position)
+end
+
+-- ============ STATE ============
+local AB = { target = nil, lastAttack = 0, blacklist = {} }
+
+local function IsValidTarget(plr)
+    if not plr or plr == LocalPlayer then return false end
+    if not IsAlive(plr.Character) then return false end
+    if not plr.Character:FindFirstChild("HumanoidRootPart") then return false end
+    if Config.TeamCheck and not IsEnemy(plr) then return false end
+    if IsAlly(plr) then return false end
+    if GetBounty(plr) < Config.MinBounty then return false end
+    local t = AB.blacklist[plr]
+    if t and tick() - t < 10 then return false end
+    return true
+end
+
+local function PickTarget()
+    local myChar = LocalPlayer.Character
+    local myHRP  = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if not myHRP then return nil end
+    local myPos = myHRP.Position
+
+    local best, bestScore = nil, math.huge
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if IsValidTarget(plr) then
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                local d = (hrp.Position - myPos).Magnitude
+                if d <= Config.Range then
+                    local score = (Config.TargetMode == "Maior Bounty")
+                        and -GetBounty(plr) or d
+                    if score < bestScore then
+                        bestScore = score
+                        best = plr
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function DoAttack(target)
+    local now = tick()
+    if now - AB.lastAttack < 1 / Config.AttackHz then return end
+    AB.lastAttack = now
+
+    local char = target.Character
+    if not char then return end
+    local anchor = char:FindFirstChild(Config.AttackPart)
+        or char:FindFirstChild("Head")
+        or char:FindFirstChild("HumanoidRootPart")
+    if not anchor then return end
+
+    local hitList = {}
+    for _, name in ipairs({"Head", "UpperTorso", "LowerTorso", "HumanoidRootPart"}) do
+        local p = char:FindFirstChild(name)
+        if p then table.insert(hitList, {char, p}) end
+    end
+    if #hitList == 0 then return end
+
+    pcall(function()
+        RegisterAttack:FireServer(0.3)
+        RegisterHit:FireServer(anchor, hitList)
+    end)
+end
+
+-- ============ TICK ============
+local function AutoBountyTick()
+    if not Config.Enabled then return end
+    local myChar = LocalPlayer.Character
+    local myHRP  = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if not myHRP then return end
+    local myHum = myChar:FindFirstChildOfClass("Humanoid")
+    if not myHum or myHum.Health <= 0 then return end
+
+    if AB.target and not IsValidTarget(AB.target) then
+        AB.blacklist[AB.target] = tick()
+        AB.target = nil
+    end
+
+    if not AB.target then
+        AB.target = PickTarget()
+        if not AB.target then return end
+        pcall(function()
+            _G.__ABStatusLabel.Text = "Alvo: " .. AB.target.Name
+        end)
+    end
+
+    local target = AB.target
+    local tChar  = target.Character
+    local tHRP   = tChar and tChar:FindFirstChild("HumanoidRootPart")
+    if not tHRP then AB.target = nil; return end
+
+    local dist = (tHRP.Position - myHRP.Position).Magnitude
+
+    if Config.Teleport then
+        local targetCFrame = GetPredictedCFrame(tHRP)
+        if dist > 1000 then
+            local en, ep = GetNearestEntrance(targetCFrame.Position, myHRP.Position)
+            if en and ep and en ~= "P1" and en ~= "P2" then
+                requestEntrance(ep)
+            end
+            topos(targetCFrame)
+        elseif dist > 300 then
+            topos(targetCFrame)
+        else
+            StopTween()
+            myHRP.CFrame = targetCFrame
+        end
+    end
+
+    if Config.Attack and dist <= 500 then
+        DoAttack(target)
+    end
+
+    pcall(function()
+        _G.__ABStatusLabel.Text = string.format("Alvo: %s | %dm", target.Name, math.floor(dist))
+    end)
+end
+
+local ABConnection
+local function StartAB()
+    if ABConnection then return end
+    ABConnection = RunService.Stepped:Connect(function()
+        pcall(AutoBountyTick)
+    end)
+end
+local function StopAB()
+    if ABConnection then
+        ABConnection:Disconnect()
+        ABConnection = nil
+    end
+    AB.target = nil
+    StopTween()
+    pcall(function()
+        _G.__ABStatusLabel.Text = "Auto Bounty: OFF"
+    end)
+end
+
+-- ============ UI (WindUI) ============
+local WindUI = loadstring(request({
+    Url = "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"
+}).Body)()
+
+WindUI:SetTheme("Dark")
+
+local Window = WindUI:CreateWindow({
+    Title      = "Auto Bounty",
+    Icon       = "crosshair",
+    Author     = "standalone",
+    Folder     = "AB_WindUI",
+    Size       = UDim2.fromOffset(420, 380),
+    Transparent= true,
+    Theme      = "Dark",
+    SideBarWidth = 0,
+    ToggleKey  = Enum.KeyCode.RightShift,
+})
+
+local Tab = Window:Tab({ Title = "Auto Bounty", Icon = "skull" })
+
+Tab:Toggle({
+    Title = "Ligar Auto Bounty",
+    Value = Config.Enabled,
+    Callback = function(v)
+        Config.Enabled = v
+        if v then StartAB() else StopAB() end
+    end
+})
+
+Tab:Dropdown({
+    Title = "Prioridade de Alvo",
+    Values = {"Mais Próximo", "Maior Bounty"},
+    Value = Config.TargetMode,
+    Callback = function(v) Config.TargetMode = v end
+})
+
+Tab:Slider({
+    Title = "Alcance de Busca (studs)",
+    Value = { Min = 100, Max = 10000, Default = Config.Range },
+    Callback = function(v) Config.Range = v end
+})
+
+Tab:Slider({
+    Title = "Bounty Mínimo do Alvo",
+    Value = { Min = 0, Max = 100000000, Default = Config.MinBounty },
+    Callback = function(v) Config.MinBounty = v end
+})
+
+Tab:Slider({
+    Title = "Taxa de Ataque (Hz)",
+    Value = { Min = 2, Max = 60, Default = Config.AttackHz },
+    Callback = function(v) Config.AttackHz = v end
+})
+
+Tab:Dropdown({
+    Title = "Parte de Ataque",
+    Values = {"Head", "UpperTorso", "LowerTorso", "HumanoidRootPart"},
+    Value = Config.AttackPart,
+    Callback = function(v) Config.AttackPart = v end
+})
+
+Tab:Toggle({
+    Title = "Auto Teleport",
+    Value = Config.Teleport,
+    Callback = function(v) Config.Teleport = v end
+})
+
+Tab:Toggle({
+    Title = "Predição de Movimento",
+    Value = Config.Predict,
+    Callback = function(v) Config.Predict = v end
+})
+
+Tab:Toggle({
+    Title = "Auto Ataque",
+    Value = Config.Attack,
+    Callback = function(v) Config.Attack = v end
+})
+
+Tab:Toggle({
+    Title = "Team Check (não bate em marine)",
+    Value = Config.TeamCheck,
+    Callback = function(v) Config.TeamCheck = v end
+})
+
+Tab:Button({
+    Title = "Limpar Alvo + Blacklist",
+    Callback = function()
+        AB.target = nil
+        table.clear(AB.blacklist)
+    end
+})
+
+-- ============ status label ============
+local sgui = Instance.new("ScreenGui")
+sgui.Name = "AB_StatusGui"
+sgui.ResetOnSpawn = false
+sgui.Parent = LocalPlayer:FindFirstChild("PlayerGui") or game:GetService("CoreGui")
+
+local label = Instance.new("TextLabel")
+label.Name = "AB_StatusLabel"
+label.AnchorPoint = Vector2.new(0.5, 0)
+label.Position = UDim2.new(0.5, 0, 0, 8)
+label.Size = UDim2.new(0, 400, 0, 26)
+label.BackgroundTransparency = 1
+label.TextColor3 = Color3.fromRGB(255, 90, 90)
+label.TextStrokeTransparency = 0
+label.Font = Enum.Font.SourceSansBold
+label.TextSize = 18
+label.Text = "Auto Bounty: OFF"
+label.Parent = sgui
+_G.__ABStatusLabel = label
+
+-- ============ hotkey B ============
+UIS.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Config.ToggleKey then
+        Config.Enabled = not Config.Enabled
+        if Config.Enabled then StartAB() else StopAB() end
+        label.Text = Config.Enabled and "Auto Bounty: ON" or "Auto Bounty: OFF"
+        Window:Notify({
+            Title   = "Auto Bounty",
+            Content = Config.Enabled and "Ligado" or "Desligado",
+            Duration= 1.5,
+        })
+    end
+end)
